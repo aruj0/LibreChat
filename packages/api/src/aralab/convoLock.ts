@@ -21,7 +21,7 @@
  *   (the endpoint is still compared exactly).
  * A stored chat with none of these (legacy) is not locked.
  */
-import { isAgentsEndpoint, isEphemeralAgentId } from 'librechat-data-provider';
+import { EModelEndpoint, isAgentsEndpoint, isEphemeralAgentId } from 'librechat-data-provider';
 import type { ModelAliasMap } from './modelAlias';
 import { resolveAliasedModel } from './modelAlias';
 
@@ -158,6 +158,18 @@ export function checkAralabConvoBinding(
     return { ok: true };
   }
   const refuse: AralabConvoCheck = { ok: false, label: stored.label };
+  /* An agents spec chat continued as the bare agent: server-started turns (queued turns,
+   * promoted steers, subagent and background-tool completions, triggers/host.ts) post
+   * `{ endpoint: 'agents', agent_id }` without the spec. Same persisted agent, same model. */
+  if (
+    stored.kind === 'spec' &&
+    requested?.kind === 'agent' &&
+    isAgentsEndpoint(stored.endpoint) &&
+    requested.endpoint === stored.endpoint &&
+    (requested.value === stored.agentId || requested.value === stored.specAgentId)
+  ) {
+    return { ok: true };
+  }
   if (
     requested == null ||
     requested.kind !== stored.kind ||
@@ -173,4 +185,29 @@ export function checkAralabConvoBinding(
     }
   }
   return { ok: true };
+}
+
+/**
+ * The Agents API (`/api/agents/v1/responses` with `previous_response_id`) continuing an
+ * EXISTING conversation on a saved agent: the same rule as the chat route, with the agent
+ * the API is about to run as the request. Lock off (`ARALAB_CONVO_LOCK` not `true`), no
+ * conversation, or a conversation with no usable binding: ok.
+ */
+export function checkAralabAgentContinuation(params: {
+  conversation: AralabConvoFields | null | undefined;
+  agent: { id?: string | null; model?: string | null } | null | undefined;
+  aliasMap?: ModelAliasMap;
+  modelSpecs?: AralabConvoBindingOptions['modelSpecs'];
+  env?: NodeJS.ProcessEnv;
+}): AralabConvoCheck {
+  const { conversation, agent, aliasMap, modelSpecs, env = process.env } = params;
+  if (!isAralabConvoLockEnabled(env) || conversation == null) {
+    return { ok: true };
+  }
+  const stored = getAralabConvoBinding(conversation, { aliasMap, modelSpecs });
+  const requested = getAralabConvoBinding(
+    { endpoint: EModelEndpoint.agents, agent_id: agent?.id, model: agent?.model },
+    { aliasMap },
+  );
+  return checkAralabConvoBinding(stored, requested);
 }

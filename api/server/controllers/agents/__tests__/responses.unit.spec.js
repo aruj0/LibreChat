@@ -211,6 +211,11 @@ jest.mock('@librechat/api', () => ({
   sanitizeUpstreamError: (...args) =>
     jest.requireActual('@librechat/api').sanitizeUpstreamError(...args),
   getModelAliasMap: (...args) => jest.requireActual('@librechat/api').getModelAliasMap(...args),
+  /** Aralab patch 18: real, so the lock is exercised end to end. */
+  checkAralabAgentContinuation: (...args) =>
+    jest.requireActual('@librechat/api').checkAralabAgentContinuation(...args),
+  ARALAB_CONVO_LOCK_MESSAGE: (...args) =>
+    jest.requireActual('@librechat/api').ARALAB_CONVO_LOCK_MESSAGE(...args),
   captureResponseAccountingUsage: (...args) =>
     jest.requireActual('@librechat/api').captureResponseAccountingUsage(...args),
   resolveResponseContinuation: (...args) =>
@@ -2498,6 +2503,96 @@ describe('createResponse controller', () => {
         { type: 'Error', status: 422 },
       ]);
       expect(JSON.stringify(errorLog)).not.toContain(rawValue);
+    });
+  });
+
+  describe('Aralab patch 18: continuing an existing chat (ARALAB_CONVO_LOCK)', () => {
+    const saved = process.env.ARALAB_CONVO_LOCK;
+    const MESSAGE =
+      'Este chat está ligado ao modelo Aralab GPT. Abra um novo chat para usar outro modelo.';
+
+    beforeEach(() => {
+      process.env.ARALAB_CONVO_LOCK = 'true';
+      req.config.endpoints.custom = [
+        { name: 'Aralab GPT', modelDisplayLabel: 'Aralab GPT', models: { default: ['z-ai/glm'] } },
+      ];
+    });
+    afterEach(() => {
+      require('~/models').getAgent.mockResolvedValue({ id: 'agent-123', name: 'Test Agent' });
+    });
+    afterAll(() => {
+      if (saved === undefined) {
+        delete process.env.ARALAB_CONVO_LOCK;
+      } else {
+        process.env.ARALAB_CONVO_LOCK = saved;
+      }
+    });
+
+    /** A UI chat on Aralab GPT, continued by previous_response_id with a saved agent. */
+    const continueWith = async (agent, conversation) => {
+      const api = require('@librechat/api');
+      const db = require('~/models');
+      api.validateResponseRequest.mockReturnValueOnce({
+        request: { model: agent.id, input: 'Hello', stream: false, previous_response_id: 'resp_1' },
+      });
+      /* Legacy conversation-id continuation (no stored reply row): the conversation is admitted
+       * by its id, the same owner-scoped `getConvo` the lock reads. */
+      db.getConvo.mockResolvedValueOnce({
+        conversationId: 'resp_1',
+        user: 'user-123',
+        ...conversation,
+      });
+      db.getAgent.mockResolvedValue(agent);
+      await createResponse(req, res);
+      return api;
+    };
+    const uiChat = { endpoint: 'Aralab GPT', model: 'z-ai/glm' };
+    const claudeAgent = {
+      id: 'agent_claude',
+      name: 'Claude agent',
+      provider: 'Claude',
+      model: 'anthropic/claude-sonnet-5.5',
+    };
+
+    it('refuses another agent with 409 and the PT-PT message, before any model call', async () => {
+      const api = await continueWith(claudeAgent, uiChat);
+      expect(api.sendResponsesErrorResponse).toHaveBeenCalledWith(
+        res,
+        409,
+        MESSAGE,
+        'invalid_request',
+        'conversation_model_locked',
+      );
+      expect(api.initializeAgent).not.toHaveBeenCalled();
+      expect(require('~/models').getMessages).not.toHaveBeenCalled();
+    });
+
+    it('passes the agent the chat is bound to', async () => {
+      const api = await continueWith(claudeAgent, {
+        endpoint: 'agents',
+        agent_id: 'agent_claude',
+        model: 'anthropic/claude-sonnet-5.5',
+      });
+      expect(api.sendResponsesErrorResponse).not.toHaveBeenCalled();
+      expect(api.initializeAgent).toHaveBeenCalled();
+    });
+
+    it('passes everything when the lock is off', async () => {
+      delete process.env.ARALAB_CONVO_LOCK;
+      const api = await continueWith(claudeAgent, uiChat);
+      expect(api.sendResponsesErrorResponse).not.toHaveBeenCalled();
+      expect(api.initializeAgent).toHaveBeenCalled();
+    });
+
+    it('does not check a new conversation', async () => {
+      const api = require('@librechat/api');
+      require('~/models').getAgent.mockResolvedValueOnce(claudeAgent);
+      api.validateResponseRequest.mockReturnValueOnce({
+        request: { model: 'agent_claude', input: 'Hello', stream: false },
+      });
+      await createResponse(req, res);
+      expect(api.sendResponsesErrorResponse).not.toHaveBeenCalled();
+      expect(require('~/models').getConvo).not.toHaveBeenCalled();
     });
   });
 

@@ -85,6 +85,8 @@ const {
   buildResponsesUsage,
   createResponseAggregator,
   sendResponsesErrorResponse,
+  checkAralabAgentContinuation,
+  ARALAB_CONVO_LOCK_MESSAGE,
   createResponsesEventHandlers,
   createAggregatorEventHandlers,
   createClientToolHandoff,
@@ -575,6 +577,31 @@ const executeResponse = async (envelope, { req, res }) => {
           'not_found',
           'model_not_found',
         );
+      }
+
+      /* Aralab patch 18 (ARALAB_CONVO_LOCK): continuing an existing chat runs only on the
+       * spec, agent or model it is bound to, so its history (M365 content) cannot reach
+       * another model through the API. New conversations are not checked. */
+      if (request.previous_response_id != null) {
+        const lock = checkAralabAgentContinuation({
+          conversation: req.resolvedConversation,
+          agent,
+          aliasMap: getModelAliasMap(appConfig),
+          modelSpecs: appConfig?.modelSpecs?.list,
+        });
+        if (!lock.ok) {
+          logger.info('[Responses API] Aralab convo lock refused a continuation', {
+            conversationId,
+            agentId: agent.id,
+          });
+          return sendResponsesErrorResponse(
+            res,
+            409,
+            ARALAB_CONVO_LOCK_MESSAGE(lock.label),
+            'invalid_request',
+            'conversation_model_locked',
+          );
+        }
       }
 
       req.turnStartedAt = envelope.receivedAt;

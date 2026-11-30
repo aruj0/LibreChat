@@ -50,6 +50,11 @@ const config = {
     list: [
       { name: 'aralab-gpt', label: 'Aralab Fast', preset: { endpoint: 'Aralab GPT', model: NEON } },
       { name: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', preset: { endpoint: 'Claude' } },
+      {
+        name: 'aralab-fault-finder',
+        label: 'Fault Finder Assistant',
+        preset: { endpoint: 'agents', agent_id: 'agent_ff' },
+      },
     ],
   },
 };
@@ -272,6 +277,55 @@ describe('aralabConvoLock (patch 18)', () => {
     expect(mockGetConvo).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
     expect(mockDenyRequest).toHaveBeenCalled();
+  });
+
+  describe('server-started turns in an agent-spec chat (fix round 1)', () => {
+    /* The exact loopback body of queued turns, promoted steers and subagent/background
+     * completions (packages/api/src/agents/triggers/host.ts): no spec, no model. */
+    const triggerReq = (agent_id) => {
+      const body = {
+        text: 'queued follow-up',
+        endpoint: 'agents',
+        agent_id,
+        parentMessageId: 'parent-1',
+        conversationId: 'convo-ff',
+      };
+      return {
+        user: { id: 'user-1' },
+        config,
+        body: {
+          ...body,
+          /* What buildOptions returns for it: no spec (enforce: false, so
+           * restoreAgentTriggerModelSpec does not restore it). */
+          endpointOption: { endpoint: 'agents', agent_id, model_parameters: {} },
+        },
+      };
+    };
+
+    beforeEach(() => {
+      mockGetConvo.mockResolvedValue({
+        conversationId: 'convo-ff',
+        endpoint: 'agents',
+        spec: 'aralab-fault-finder',
+        agent_id: 'agent_ff',
+        model: NEON,
+      });
+    });
+
+    it("passes the chat's own agent", async () => {
+      expect(await run(triggerReq('agent_ff'))).toHaveBeenCalledWith();
+      expect(mockDenyRequest).not.toHaveBeenCalled();
+    });
+
+    it('still refuses another agent', async () => {
+      const next = await run(triggerReq('agent_on_claude'));
+      expect(next).not.toHaveBeenCalled();
+      expect(mockDenyRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        {},
+        MESSAGE('Fault Finder Assistant'),
+      );
+    });
   });
 
   it('never logs the message text', async () => {

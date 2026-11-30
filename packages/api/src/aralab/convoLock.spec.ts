@@ -5,6 +5,7 @@ import {
   isAralabConvoLockEnabled,
   getAralabConvoBinding,
   checkAralabConvoBinding,
+  checkAralabAgentContinuation,
 } from './convoLock';
 import { buildModelAliasMap } from './modelAlias';
 
@@ -285,6 +286,88 @@ describe('Aralab patch 18: a chat keeps its model', () => {
         ok: false,
         label: 'CRM Agent',
       });
+    });
+  });
+  describe('server-started turns in an agent-spec chat (fix round 1)', () => {
+    /* Queued turns, promoted steers and background/subagent completions post
+     * `{ endpoint: 'agents', agent_id, conversationId }` with no spec (triggers/host.ts). */
+    const stored = () =>
+      getAralabConvoBinding(
+        { spec: 'aralab-crm-agent', endpoint: 'agents', agent_id: 'agent_crm_v1' },
+        opts,
+      );
+    const trigger = (agent_id: string) =>
+      getAralabConvoBinding({ endpoint: 'agents', agent_id }, { aliasMap });
+
+    it("accepts the chat's own agent, or the agent the spec names now", () => {
+      expect(checkAralabConvoBinding(stored(), trigger('agent_crm_v1'))).toEqual({ ok: true });
+      expect(checkAralabConvoBinding(stored(), trigger('agent_crm_v2'))).toEqual({ ok: true });
+    });
+
+    it('still refuses another agent', () => {
+      expect(checkAralabConvoBinding(stored(), trigger('agent_on_claude'))).toEqual({
+        ok: false,
+        label: 'CRM Agent',
+      });
+    });
+
+    it('does not extend to specs on other endpoints', () => {
+      const custom = getAralabConvoBinding(
+        { spec: 'aralab-gpt', endpoint: 'Aralab GPT', agent_id: 'agent_x' },
+        opts,
+      );
+      expect(checkAralabConvoBinding(custom, trigger('agent_x'))).toEqual({
+        ok: false,
+        label: 'Aralab Fast',
+      });
+    });
+  });
+
+  describe('checkAralabAgentContinuation (Agents API, fix round 1)', () => {
+    const on = { ARALAB_CONVO_LOCK: 'true' };
+    const uiChat = { endpoint: 'Aralab GPT', model: NEON, spec: 'aralab-gpt' };
+    const claudeAgent = { id: 'agent_claude', model: SONNET };
+
+    it('passes everything when the lock is off', () => {
+      expect(
+        checkAralabAgentContinuation({ conversation: uiChat, agent: claudeAgent, env: {} }),
+      ).toEqual({ ok: true });
+    });
+
+    it('refuses a saved agent continuing a chat bound to something else', () => {
+      expect(
+        checkAralabAgentContinuation({
+          conversation: uiChat,
+          agent: claudeAgent,
+          aliasMap,
+          modelSpecs,
+          env: on,
+        }),
+      ).toEqual({ ok: false, label: 'Aralab Fast' });
+    });
+
+    it('passes the agent the chat is bound to (also through its agent spec)', () => {
+      const agentChat = { endpoint: 'agents', agent_id: 'agent_claude', model: SONNET };
+      expect(
+        checkAralabAgentContinuation({ conversation: agentChat, agent: claudeAgent, env: on }),
+      ).toEqual({ ok: true });
+      expect(
+        checkAralabAgentContinuation({
+          conversation: { spec: 'aralab-crm-agent', endpoint: 'agents', agent_id: 'agent_crm_v1' },
+          agent: { id: 'agent_crm_v1' },
+          modelSpecs,
+          env: on,
+        }),
+      ).toEqual({ ok: true });
+    });
+
+    it('passes a chat with no usable binding (legacy) or no conversation', () => {
+      expect(
+        checkAralabAgentContinuation({ conversation: {}, agent: claudeAgent, env: on }),
+      ).toEqual({ ok: true });
+      expect(
+        checkAralabAgentContinuation({ conversation: null, agent: claudeAgent, env: on }),
+      ).toEqual({ ok: true });
     });
   });
 });

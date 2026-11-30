@@ -77,6 +77,8 @@ const {
   waitForAgentExecutionWrites,
   resolveToolRoleGrants,
   resolveApiConversationProject,
+  checkAralabAgentContinuation,
+  ARALAB_CONVO_LOCK_MESSAGE,
   resolveAdmittedCodeEnvironmentDecision,
   createTerminalRunErrorObserver,
   isTemporaryTurn,
@@ -498,6 +500,32 @@ const executeOpenAIChatCompletion = async (envelope, { req, res }) => {
           'invalid_request_error',
           'model_not_found',
         );
+      }
+
+      /* Aralab patch 18 (ARALAB_CONVO_LOCK): an existing chat runs only on the spec, agent or
+       * model it is bound to. Checked before file resolution, the run and persistence: this
+       * route passes the chat's files to the agent and, with patch 8, would save the agent
+       * onto the chat (re-binding it). New conversation ids are not checked. */
+      if (request.conversation_id != null) {
+        const lock = checkAralabAgentContinuation({
+          conversation: req.resolvedConversation,
+          agent,
+          aliasMap: getModelAliasMap(appConfig),
+          modelSpecs: appConfig?.modelSpecs?.list,
+        });
+        if (!lock.ok) {
+          logger.info('[OpenAI API] Aralab convo lock refused a continuation', {
+            conversationId,
+            agentId: agent.id,
+          });
+          return sendErrorResponse(
+            res,
+            409,
+            ARALAB_CONVO_LOCK_MESSAGE(lock.label),
+            'invalid_request_error',
+            'conversation_model_locked',
+          );
+        }
       }
 
       req.turnStartedAt = envelope.receivedAt;

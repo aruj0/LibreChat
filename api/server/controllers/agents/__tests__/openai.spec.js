@@ -179,6 +179,11 @@ jest.mock('@librechat/api', () => ({
   sanitizeUpstreamError: (...args) =>
     jest.requireActual('@librechat/api').sanitizeUpstreamError(...args),
   getModelAliasMap: (...args) => jest.requireActual('@librechat/api').getModelAliasMap(...args),
+  /** Aralab patch 18: real, so the lock is exercised end to end. */
+  checkAralabAgentContinuation: (...args) =>
+    jest.requireActual('@librechat/api').checkAralabAgentContinuation(...args),
+  ARALAB_CONVO_LOCK_MESSAGE: (...args) =>
+    jest.requireActual('@librechat/api').ARALAB_CONVO_LOCK_MESSAGE(...args),
   createFileProvisionRecovery: () =>
     jest.requireActual('@librechat/api').createFileProvisionRecovery(),
   /** The controller names the Langfuse trace after the primary agent so cost
@@ -1716,6 +1721,113 @@ describe('OpenAIChatCompletionController', () => {
         { type: 'Error', status: 422 },
       ]);
       expect(JSON.stringify(errorLog)).not.toContain(rawValue);
+    });
+  });
+
+  describe('Aralab patch 18: continuing an existing chat (ARALAB_CONVO_LOCK)', () => {
+    const savedLock = process.env.ARALAB_CONVO_LOCK;
+    const savedPersist = process.env.AGENTS_API_PERSIST_ALL;
+    const MESSAGE =
+      'Este chat está ligado ao modelo Aralab GPT. Abra um novo chat para usar outro modelo.';
+    const claudeAgent = {
+      id: 'agent_claude',
+      name: 'Claude agent',
+      provider: 'openAI',
+      model: 'anthropic/claude-sonnet-5.5',
+    };
+    const uiChat = { endpoint: 'Aralab GPT', model: 'z-ai/glm' };
+
+    beforeEach(() => {
+      process.env.ARALAB_CONVO_LOCK = 'true';
+      /* Patch 8 saving on: a passed continuation would be saved onto the chat. */
+      process.env.AGENTS_API_PERSIST_ALL = 'true';
+      req.config.endpoints.custom = [
+        { name: 'Aralab GPT', modelDisplayLabel: 'Aralab GPT', models: { default: ['z-ai/glm'] } },
+      ];
+    });
+    afterEach(() => {
+      require('~/models').getAgent.mockResolvedValue({ id: 'agent-123', name: 'Test Agent' });
+    });
+    afterAll(() => {
+      for (const [key, value] of [
+        ['ARALAB_CONVO_LOCK', savedLock],
+        ['AGENTS_API_PERSIST_ALL', savedPersist],
+      ]) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    });
+
+    const continueWith = async (agent, conversation) => {
+      const api = require('@librechat/api');
+      const db = require('~/models');
+      api.validateRequest.mockReturnValueOnce({
+        request: {
+          model: agent.id,
+          messages: [{ role: 'user', content: 'Hello' }],
+          stream: false,
+          conversation_id: '11111111-1111-4111-8111-111111111111',
+        },
+      });
+      db.getConvo.mockResolvedValueOnce({
+        conversationId: '11111111-1111-4111-8111-111111111111',
+        user: 'user-123',
+        ...conversation,
+      });
+      db.getAgent.mockResolvedValue(agent);
+      await OpenAIChatCompletionController(req, res);
+      return api;
+    };
+
+    it('refuses another agent with 409 before files, the run or persistence', async () => {
+      const api = await continueWith(claudeAgent, uiChat);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(api.createErrorResponse).toHaveBeenCalledWith(
+        MESSAGE,
+        'invalid_request_error',
+        'conversation_model_locked',
+      );
+      expect(api.initializeAgent).not.toHaveBeenCalled();
+      expect(require('~/models').getConvoFiles).not.toHaveBeenCalled();
+      expect(require('~/models').getMessages).not.toHaveBeenCalled();
+      expect(mockPersistApiTurn).not.toHaveBeenCalled();
+    });
+
+    it('passes the agent the chat is bound to', async () => {
+      const api = await continueWith(claudeAgent, {
+        endpoint: 'agents',
+        agent_id: 'agent_claude',
+        model: 'anthropic/claude-sonnet-5.5',
+      });
+      expect(res.status).not.toHaveBeenCalledWith(409);
+      expect(api.initializeAgent).toHaveBeenCalled();
+      expect(mockPersistApiTurn).toHaveBeenCalledTimes(1);
+    });
+
+    it('passes everything when the lock is off', async () => {
+      delete process.env.ARALAB_CONVO_LOCK;
+      const api = await continueWith(claudeAgent, uiChat);
+      expect(res.status).not.toHaveBeenCalledWith(409);
+      expect(api.initializeAgent).toHaveBeenCalled();
+      expect(mockPersistApiTurn).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not check a new conversation', async () => {
+      const api = require('@librechat/api');
+      require('~/models').getAgent.mockResolvedValue(claudeAgent);
+      api.validateRequest.mockReturnValueOnce({
+        request: {
+          model: 'agent_claude',
+          messages: [{ role: 'user', content: 'Hi' }],
+          stream: false,
+        },
+      });
+      await OpenAIChatCompletionController(req, res);
+      expect(res.status).not.toHaveBeenCalledWith(409);
+      expect(require('~/models').getConvo).not.toHaveBeenCalled();
     });
   });
 

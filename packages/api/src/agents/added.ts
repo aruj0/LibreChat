@@ -20,6 +20,7 @@ import {
   resolveEphemeralMCPServers,
   synthesizeToggleToolOptions,
 } from '~/agents/toggles';
+import { stripAralabGatedMcpTools, filterAralabAllowedMcpServers } from '~/aralab/mcpEndpoints';
 import { requiresEphemeralUserConnection, validateMCPServerConfig } from '~/mcp/utils';
 import { resolveMCPClientCapabilityProfile } from '~/mcp/capabilities';
 import { resolveAralabSkillsToggle } from '~/aralab/codeEndpoints';
@@ -189,7 +190,8 @@ export async function loadAddedAgent(
       provider: endpoint,
       model_parameters: {},
       model,
-      tools: [...primaryAgent.tools],
+      /** Aralab patch 17: the primary's tools were gated for its endpoint, not this one. */
+      tools: stripAralabGatedMcpTools(primaryAgent.tools, endpoint).tools,
     };
     applyModelSpecSkills(
       result,
@@ -209,7 +211,8 @@ export async function loadAddedAgent(
   }
 
   const userId = req.user?.id ?? '';
-  const mcpServers = new Set<string>(
+  /** Aralab patch 17: same gate as `loadEphemeralAgent`, for this pane's endpoint. */
+  const aralabMcp = filterAralabAllowedMcpServers(
     await resolveEphemeralMCPServers({
       selected: ephemeralAgent?.mcp,
       specServers: modelSpec?.mcpServers,
@@ -217,7 +220,14 @@ export async function loadAddedAgent(
       role: req.user?.role,
       getAccessibleMCPServers: deps.getAccessibleMCPServers,
     }),
+    endpoint,
   );
+  if (aralabMcp.removed.length > 0) {
+    logger.info(
+      `[loadAddedAgent] Aralab patch 17: removed MCP server(s) ${JSON.stringify(aralabMcp.removed)} for endpoint ${JSON.stringify(endpoint)}`,
+    );
+  }
+  const mcpServers = new Set<string>(aralabMcp.servers);
 
   /** Mirror the primary ephemeral loader (`loadEphemeralAgent`): spec flags are
    *  defaults an explicit conversation toggle overrides, and downstream

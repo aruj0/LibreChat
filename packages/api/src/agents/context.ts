@@ -5,6 +5,7 @@ import type { LCTool } from '@librechat/agents';
 import type { Logger } from 'winston';
 import type { MCPLookupUser, ParsedServerConfig } from '~/mcp/types';
 import type { MCPManager } from '~/mcp/MCPManager';
+import { filterAralabAllowedMcpServers } from '~/aralab/mcpEndpoints';
 
 /**
  * Agent type with optional tools array that can contain DynamicStructuredTool or string.
@@ -166,7 +167,24 @@ export async function applyContextToAgent({
   const additionalInstructions = agent.additional_instructions || '';
 
   try {
-    const mcpServers = ephemeralAgent?.mcp?.length ? ephemeralAgent.mcp : extractMCPServers(agent);
+    const requestedServers = ephemeralAgent?.mcp?.length
+      ? ephemeralAgent.mcp
+      : extractMCPServers(agent);
+    /** Aralab patch 17: no `serverInstructions` of a gated server for an agent whose
+     *  endpoint is not listed for it. The list can come straight from the request body
+     *  (`ephemeralAgent.mcp`), even for a saved agent. After `initializeAgent`,
+     *  `endpoint` is the served endpoint name and `provider` the backing client. */
+    const servedEndpoint =
+      typeof agent.endpoint === 'string' && agent.endpoint !== '' ? agent.endpoint : agent.provider;
+    const { servers: mcpServers, removed } = filterAralabAllowedMcpServers(
+      requestedServers,
+      servedEndpoint,
+    );
+    if (removed.length > 0 && logger) {
+      logger.info(
+        `[AgentContext] Aralab patch 17: no serverInstructions for MCP server(s) ${JSON.stringify(removed)} on endpoint ${JSON.stringify(servedEndpoint ?? null)}`,
+      );
+    }
     const mcpInstructions = await getMCPInstructionsForServers(
       mcpServers,
       mcpManager,

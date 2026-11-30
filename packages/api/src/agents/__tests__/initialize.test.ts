@@ -7956,3 +7956,115 @@ describe('initializeAgent — Aralab patch 10a confidentiality inheritance', () 
     expect(result.additional_instructions ?? '').not.toContain(CONFIDENTIAL_TEXT);
   });
 });
+
+describe('initializeAgent — Aralab patch 17 MCP endpoint gating', () => {
+  const NOTE =
+    'Some tools (Microsoft 365) are not available with this model. If the user asks for them, tell them to switch to one of the Aralab models.';
+  const M365_TOOL = `list-mail-messages${Constants.mcp_delimiter}m365`;
+  const M365_ALL = `${Constants.mcp_all}${Constants.mcp_delimiter}m365`;
+  const PHC_TOOL = `x${Constants.mcp_delimiter}phc-api`;
+  const saved = process.env.ARALAB_MCP_ENDPOINTS;
+
+  afterEach(() => {
+    if (saved === undefined) {
+      delete process.env.ARALAB_MCP_ENDPOINTS;
+    } else {
+      process.env.ARALAB_MCP_ENDPOINTS = saved;
+    }
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    process.env.ARALAB_MCP_ENDPOINTS =
+      'm365=Aralab GPT|Aralab Alternative Thinker|Large File Agents';
+  });
+
+  async function initialize(
+    provider: string,
+    options: {
+      instructions?: string;
+      extraDb?: Partial<InitializeAgentDbMethods>;
+      extraParams?: Record<string, unknown>;
+    } = {},
+  ) {
+    const { agent, req, res, loadTools, db } = createMocks({
+      provider,
+      overrideProvider: Providers.OPENAI,
+    });
+    agent.tools = [M365_TOOL, M365_ALL, PHC_TOOL, 'web_search'];
+    agent.tool_options = {
+      [M365_TOOL]: { defer_loading: true },
+      [PHC_TOOL]: { defer_loading: true },
+    } as unknown as Agent['tool_options'];
+    if (options.instructions != null) {
+      agent.instructions = options.instructions;
+    }
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([provider]),
+        isInitialAgent: true,
+        ...options.extraParams,
+      },
+      { ...db, ...options.extraDb },
+    );
+    return { result, agent, loadTools };
+  }
+
+  it('strips m365 tools and their tool_options on Claude, and appends the note', async () => {
+    const { result, agent, loadTools } = await initialize('Claude', { instructions: 'Base.' });
+    expect(loadTools).toHaveBeenCalledTimes(1);
+    expect(loadTools.mock.calls[0][0].tools).toEqual([PHC_TOOL, 'web_search']);
+    expect(Object.keys(agent.tool_options ?? {})).toEqual([PHC_TOOL]);
+    expect(result.endpoint).toBe('Claude');
+    expect(result.instructions).toBe(`Base.\n\n${NOTE}`);
+    expect(result.additional_instructions ?? '').not.toContain(NOTE);
+  });
+
+  it('puts the note in instructions (never additional_instructions) when there are none', async () => {
+    const { result } = await initialize('Claude');
+    expect(result.instructions).toBe(NOTE);
+    expect(result.additional_instructions ?? '').not.toContain(NOTE);
+  });
+
+  it('leaves an agent on a listed endpoint unchanged', async () => {
+    const { result, loadTools } = await initialize('Aralab GPT', { instructions: 'Base.' });
+    expect(loadTools.mock.calls[0][0].tools).toEqual([M365_TOOL, M365_ALL, PHC_TOOL, 'web_search']);
+    expect(result.instructions).toBe('Base.');
+  });
+
+  it('leaves everything unchanged when ARALAB_MCP_ENDPOINTS is unset', async () => {
+    delete process.env.ARALAB_MCP_ENDPOINTS;
+    const { result, loadTools } = await initialize('Claude', { instructions: 'Base.' });
+    expect(loadTools.mock.calls[0][0].tools).toEqual([M365_TOOL, M365_ALL, PHC_TOOL, 'web_search']);
+    expect(result.instructions).toBe('Base.');
+  });
+
+  it('strips m365 tools a skill adds through allowed-tools on Claude', async () => {
+    const { Types } = await import('mongoose');
+    const skillId = new Types.ObjectId();
+    const SKILL_M365 = `send-mail${Constants.mcp_delimiter}m365`;
+    const getSkillByName = jest.fn().mockResolvedValue({
+      _id: skillId,
+      name: 'mail-skill',
+      body: 'body of mail-skill',
+      author: { toString: () => 'user-1' } as unknown as import('mongoose').Types.ObjectId,
+      allowedTools: [SKILL_M365, 'read_file'],
+    });
+    const { loadTools } = await initialize('Claude', {
+      extraDb: {
+        getSkillByName,
+        listSkillsByAccess: async () => ({ skills: [], has_more: false, after: null }),
+      } as Partial<InitializeAgentDbMethods>,
+      extraParams: { accessibleSkillIds: [skillId], manualSkills: ['mail-skill'] },
+    });
+    const requested = loadTools.mock.calls[0][0].tools as string[];
+    expect(requested).not.toContain(SKILL_M365);
+    expect(requested).not.toContain(M365_TOOL);
+    expect(requested).toContain('read_file');
+  });
+});

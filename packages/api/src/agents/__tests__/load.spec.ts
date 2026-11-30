@@ -1629,6 +1629,153 @@ describe('loadAgent', () => {
     });
   });
 
+  describe('Aralab patch 17: gated MCP servers only on listed endpoints', () => {
+    const { EPHEMERAL_AGENT_ID } = Constants;
+    const saved = process.env.ARALAB_MCP_ENDPOINTS;
+    const config = {
+      mcpConfig: {},
+      modelSpecs: {
+        list: [
+          {
+            name: 'claude-m365-seed',
+            label: 'Claude seeded',
+            preset: { endpoint: 'Claude', model: 'claude' },
+            mcpServers: ['m365', 'phc-api'],
+          },
+        ],
+      },
+    };
+
+    const selectedServerNames = () => mockGetMCPServerTools.mock.calls.map((call) => call[1]);
+
+    const loadOn = (
+      endpoint: string,
+      body: { ephemeralAgent?: { mcp?: string[] } },
+      spec?: string,
+    ) =>
+      loadAgent(
+        {
+          req: {
+            user: { id: 'user123', role: 'USER' },
+            config: config as unknown as AppConfig,
+            body,
+          },
+          spec,
+          agent_id: EPHEMERAL_AGENT_ID as string,
+          endpoint,
+          model_parameters: { model: 'm' } as unknown as AgentModelParameters,
+        },
+        deps,
+      );
+
+    beforeEach(() => {
+      process.env.ARALAB_MCP_ENDPOINTS =
+        'm365=Aralab GPT|Aralab Alternative Thinker|Large File Agents';
+      mockGetAccessibleMCPServers.mockResolvedValue({
+        m365: { chatMenu: true },
+        'phc-api': { chatMenu: true },
+      });
+      mockGetMCPServerTools.mockImplementation(async (_userId: string, server: string) => ({
+        [`tool_mcp_${server}`]: {},
+      }));
+    });
+
+    afterEach(() => {
+      if (saved === undefined) {
+        delete process.env.ARALAB_MCP_ENDPOINTS;
+      } else {
+        process.env.ARALAB_MCP_ENDPOINTS = saved;
+      }
+    });
+
+    test('the chat MCP picker on Claude resolves without m365, and the body says so', async () => {
+      const body = { ephemeralAgent: { mcp: ['m365', 'phc-api'] } };
+      const result = await loadOn('Claude', body);
+
+      expect(selectedServerNames()).toEqual(['phc-api']);
+      expect(result?.tools).toContain('tool_mcp_phc-api');
+      expect(result?.tools).not.toContain('tool_mcp_m365');
+      /** `applyContextToAgent` reads this for `serverInstructions`. */
+      expect(body.ephemeralAgent.mcp).toEqual(['phc-api']);
+    });
+
+    test('a model spec mcpServers seed on Claude drops m365', async () => {
+      const body: { ephemeralAgent?: { mcp?: string[] } } = {};
+      const result = await loadOn('Claude', body, 'claude-m365-seed');
+
+      expect(selectedServerNames()).toEqual(['phc-api']);
+      expect(result?.tools).not.toContain('tool_mcp_m365');
+    });
+
+    test('a listed endpoint keeps m365', async () => {
+      const body = { ephemeralAgent: { mcp: ['m365', 'phc-api'] } };
+      const result = await loadOn('Aralab GPT', body);
+
+      expect(selectedServerNames()).toEqual(['m365', 'phc-api']);
+      expect(result?.tools).toContain('tool_mcp_m365');
+      expect(body.ephemeralAgent.mcp).toEqual(['m365', 'phc-api']);
+    });
+
+    test('unset: upstream behaviour on Claude', async () => {
+      delete process.env.ARALAB_MCP_ENDPOINTS;
+      const body = { ephemeralAgent: { mcp: ['m365', 'phc-api'] } };
+      const result = await loadOn('Claude', body);
+
+      expect(result?.tools).toContain('tool_mcp_m365');
+      expect(body.ephemeralAgent.mcp).toEqual(['m365', 'phc-api']);
+    });
+
+    const addedReq = (mcp: string[]) =>
+      ({
+        user: { id: 'user123', role: 'USER' },
+        body: { ephemeralAgent: { mcp } },
+        config: { config: {}, fileStrategy: FileSources.local, imageOutputType: 'png' },
+      }) as unknown as Parameters<typeof loadAddedAgent>[0]['req'];
+
+    test('an added Claude pane resolves without m365', async () => {
+      const result = await loadAddedAgent(
+        {
+          req: addedReq(['m365', 'phc-api']),
+          conversation: { endpoint: 'Claude', model: 'claude' } as unknown as TConversation,
+        },
+        deps,
+      );
+
+      expect(selectedServerNames()).toEqual(['phc-api']);
+      expect(result?.tools).toContain('tool_mcp_phc-api');
+      expect(result?.tools).not.toContain('tool_mcp_m365');
+    });
+
+    test('an added Claude pane mirroring an Aralab GPT primary drops the m365 tools', async () => {
+      const result = await loadAddedAgent(
+        {
+          req: addedReq(['m365']),
+          conversation: { endpoint: 'Claude', model: 'claude' } as unknown as TConversation,
+          primaryAgent: {
+            id: EPHEMERAL_AGENT_ID as string,
+            provider: 'Aralab GPT',
+            tools: ['tool_mcp_m365', 'sys__all__sys_mcp_m365', 'tool_mcp_phc-api', 'web_search'],
+          } as unknown as LibreChatAgent,
+        },
+        deps,
+      );
+
+      expect(result?.tools).toEqual(['tool_mcp_phc-api', 'web_search']);
+    });
+
+    test('an added Aralab GPT pane keeps m365', async () => {
+      const result = await loadAddedAgent(
+        {
+          req: addedReq(['m365']),
+          conversation: { endpoint: 'Aralab GPT', model: 'glm' } as unknown as TConversation,
+        },
+        deps,
+      );
+
+      expect(result?.tools).toContain('tool_mcp_m365');
+    });
+  });
+
   describe('Edge Cases', () => {
     test('should handle loadAgent with malformed req object', async () => {
       const result = await loadAgent(

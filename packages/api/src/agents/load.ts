@@ -26,6 +26,7 @@ import {
 } from '~/agents/toggles';
 import { requiresEphemeralUserConnection, validateMCPServerConfig } from '~/mcp/utils';
 import { resolveMCPClientCapabilityProfile } from '~/mcp/capabilities';
+import { filterAralabAllowedMcpServers } from '~/aralab/mcpEndpoints';
 import { resolveAralabSkillsToggle } from '~/aralab/codeEndpoints';
 import { getLookupConcurrency } from '~/utils/concurrency';
 import { getCustomEndpointConfig } from '~/app/config';
@@ -93,7 +94,9 @@ export async function loadEphemeralAgent(
   const capabilityProfile = resolveMCPClientCapabilityProfile(
     resolveMCPAppsPolicy(req.config?.mcpSettings?.apps),
   );
-  const mcpServers = new Set<string>(
+  /** Aralab patch 17: a server gated by `ARALAB_MCP_ENDPOINTS` is dropped unless this
+   *  endpoint is listed for it, whether the picker or the spec's `mcpServers` asked. */
+  const aralabMcp = filterAralabAllowedMcpServers(
     await resolveEphemeralMCPServers({
       selected: ephemeralAgent?.mcp,
       specServers: modelSpec?.mcpServers,
@@ -101,7 +104,14 @@ export async function loadEphemeralAgent(
       role: req.user?.role,
       getAccessibleMCPServers: deps.getAccessibleMCPServers,
     }),
+    endpoint,
   );
+  if (aralabMcp.removed.length > 0) {
+    logger.info(
+      `[loadEphemeralAgent] Aralab patch 17: removed MCP server(s) ${JSON.stringify(aralabMcp.removed)} for endpoint ${JSON.stringify(endpoint)}`,
+    );
+  }
+  const mcpServers = new Set<string>(aralabMcp.servers);
   /** Publish the servers this request will actually use back onto the body. The
    *  instruction path reads `req.body.ephemeralAgent.mcp` directly and prefers
    *  it over the agent's tools, so it would otherwise both inject a deselected

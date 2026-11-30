@@ -576,4 +576,81 @@ describe('Agent Context Utilities', () => {
       expect(agent.additional_instructions).toBe('Existing dynamic\n\nContext');
     });
   });
+
+  describe('Aralab patch 17: serverInstructions only for allowed MCP servers', () => {
+    const saved = process.env.ARALAB_MCP_ENDPOINTS;
+    let mockMCPManager: jest.Mocked<MCPManager>;
+
+    beforeEach(() => {
+      process.env.ARALAB_MCP_ENDPOINTS = 'm365=Aralab GPT|Large File Agents';
+      mockMCPManager = {
+        formatInstructionsForContext: jest.fn().mockResolvedValue('MCP'),
+      } as unknown as jest.Mocked<MCPManager>;
+    });
+
+    afterEach(() => {
+      if (saved === undefined) {
+        delete process.env.ARALAB_MCP_ENDPOINTS;
+      } else {
+        process.env.ARALAB_MCP_ENDPOINTS = saved;
+      }
+    });
+
+    it('drops m365 from a request-body server list for a saved Claude agent', async () => {
+      /* After initializeAgent, `provider` is the backing client and `endpoint` the served name. */
+      const agent = {
+        id: 'saved-claude',
+        provider: 'openAI',
+        endpoint: 'Claude',
+        tools: [],
+      } as unknown as AgentWithTools;
+      await applyContextToAgent({
+        agent,
+        sharedRunContext: '',
+        mcpManager: mockMCPManager,
+        ephemeralAgent: { mcp: ['m365', 'phc-api'] },
+      });
+      expect(mockMCPManager.formatInstructionsForContext).toHaveBeenCalledWith(
+        ['phc-api'],
+        undefined,
+        undefined,
+      );
+    });
+
+    it('drops m365 found on the tool definitions of an agent without an endpoint (fail closed)', async () => {
+      const agent: AgentWithTools = {
+        id: 'no-endpoint',
+        toolDefinitions: [
+          { name: `send${Constants.mcp_delimiter}m365` },
+          { name: `x${Constants.mcp_delimiter}phc-api` },
+        ] as AgentWithTools['toolDefinitions'],
+      };
+      await applyContextToAgent({ agent, sharedRunContext: '', mcpManager: mockMCPManager });
+      expect(mockMCPManager.formatInstructionsForContext).toHaveBeenCalledWith(
+        ['phc-api'],
+        undefined,
+        undefined,
+      );
+    });
+
+    it('keeps m365 for an agent on a listed endpoint', async () => {
+      const agent = {
+        id: 'gpt',
+        provider: 'openAI',
+        endpoint: 'Aralab GPT',
+        tools: [],
+      } as unknown as AgentWithTools;
+      await applyContextToAgent({
+        agent,
+        sharedRunContext: '',
+        mcpManager: mockMCPManager,
+        ephemeralAgent: { mcp: ['m365', 'phc-api'] },
+      });
+      expect(mockMCPManager.formatInstructionsForContext).toHaveBeenCalledWith(
+        ['m365', 'phc-api'],
+        undefined,
+        undefined,
+      );
+    });
+  });
 });

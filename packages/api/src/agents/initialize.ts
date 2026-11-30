@@ -120,6 +120,11 @@ import {
   retainAgentInferenceInput,
 } from './inference';
 import {
+  aralabMcpServersOf,
+  stripAralabGatedMcpTools,
+  ARALAB_MCP_UNAVAILABLE_NOTE,
+} from '~/aralab/mcpEndpoints';
+import {
   formatChatProjectInstructions,
   hydrateChatProjectContextResources,
 } from '../projects/context';
@@ -1437,6 +1442,29 @@ export async function initializeAgent(
   if (params.codeEnvAvailable === true && !isAralabCodeAllowedForProvider(agent.provider)) {
     params = { ...params, codeEnvAvailable: false };
   }
+  /**
+   * Aralab patch 17: a server listed in `ARALAB_MCP_ENDPOINTS` (m365) is reachable only from
+   * agents on its endpoints. Keyed on the served endpoint name, before provider setup
+   * remaps a custom endpoint to its client. Stripped from the healed keys, before any
+   * reader (skills union, resources, tool loading, deferral) sees them; the skill-added
+   * `allowed-tools` are stripped below. The note is appended once instructions resolve.
+   */
+  const aralabMcpGate = stripAralabGatedMcpTools(agent.tools ?? undefined, agent.provider);
+  const aralabMcpRemoved: string[] = [...aralabMcpGate.removed];
+  if (aralabMcpGate.removed.length > 0) {
+    agent.tools = aralabMcpGate.tools;
+  }
+  if (agent.tool_options != null) {
+    /* Every gated option key goes, including one whose tool is not on `agent.tools`. */
+    const gatedOptionKeys = new Set(
+      stripAralabGatedMcpTools(Object.keys(agent.tool_options), agent.provider).removed,
+    );
+    if (gatedOptionKeys.size > 0) {
+      agent.tool_options = Object.fromEntries(
+        Object.entries(agent.tool_options).filter(([key]) => !gatedOptionKeys.has(key)),
+      ) as typeof agent.tool_options;
+    }
+  }
 
   /**
    * Manual and always-apply skill resolution is read-only. Resolve and inspect
@@ -1562,6 +1590,21 @@ export async function initializeAgent(
       });
       extraAllowedToolNames = union.extraToolNames;
       perSkillExtras = union.perSkillExtras;
+      /** Aralab patch 17: a skill's `allowed-tools` cannot add a gated MCP server either. */
+      const gatedExtras = stripAralabGatedMcpTools(extraAllowedToolNames, agent.provider);
+      if (gatedExtras.removed.length > 0) {
+        const removedExtras = new Set(gatedExtras.removed);
+        extraAllowedToolNames = gatedExtras.tools;
+        perSkillExtras = new Map(
+          [...perSkillExtras]
+            .map(([skill, names]): [string, string[]] => [
+              skill,
+              names.filter((name) => !removedExtras.has(name)),
+            ])
+            .filter(([, names]) => names.length > 0),
+        );
+        aralabMcpRemoved.push(...gatedExtras.removed);
+      }
     }
   }
 
@@ -2769,6 +2812,23 @@ export async function initializeAgent(
       artifacts: agent.artifacts as never,
     });
     appendAdditionalInstructions(agent, artifactsPromptResult);
+  }
+
+  /**
+   * Aralab patch 17: tell the model why the M365 tools are missing. Appended to the stable
+   * `instructions` (never `additional_instructions`, which prompt caching moves to a
+   * trailing user-role message; see patch 10a), after linked prompts and special vars
+   * resolve so neither can overwrite it. Logged without tool arguments.
+   */
+  if (aralabMcpRemoved.length > 0) {
+    logger.info(
+      `[initializeAgent] Aralab patch 17: removed MCP server(s) ${JSON.stringify(
+        aralabMcpServersOf(aralabMcpRemoved),
+      )} (${aralabMcpRemoved.length} tool key(s)) for provider ${JSON.stringify(provider)}; not in ARALAB_MCP_ENDPOINTS for it`,
+    );
+    agent.instructions = [agent.instructions, ARALAB_MCP_UNAVAILABLE_NOTE]
+      .filter(Boolean)
+      .join('\n\n');
   }
 
   /**

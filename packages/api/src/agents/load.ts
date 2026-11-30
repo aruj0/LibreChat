@@ -24,7 +24,7 @@ import {
   resolveEphemeralMCPServers,
   synthesizeToggleToolOptions,
 } from '~/agents/toggles';
-import { filterAralabAllowedMcpServers, withAralabMcpUnavailableNote } from '~/aralab/mcpEndpoints';
+import { filterAralabAllowedMcpServers, markAralabMcpRemoved } from '~/aralab/mcpEndpoints';
 import { requiresEphemeralUserConnection, validateMCPServerConfig } from '~/mcp/utils';
 import { resolveMCPClientCapabilityProfile } from '~/mcp/capabilities';
 import { resolveAralabSkillsToggle } from '~/aralab/codeEndpoints';
@@ -151,13 +151,8 @@ export async function loadEphemeralAgent(
   const requestPromptPrefix = req.body?.promptPrefix;
   const { promptPrefix: modelPromptPrefix, ...safeModelParameters } =
     model_parameters as ModelParametersWithPromptPrefix;
-  const promptInstructions =
-    typeof modelPromptPrefix === 'string' ? modelPromptPrefix : requestPromptPrefix;
-  /** Aralab patch 17: the gated servers never reach `initializeAgent`, so the note goes here. */
   const instructions =
-    aralabMcp.removed.length > 0
-      ? withAralabMcpUnavailableNote(promptInstructions)
-      : promptInstructions;
+    typeof modelPromptPrefix === 'string' ? modelPromptPrefix : requestPromptPrefix;
 
   // Get endpoint config for modelDisplayLabel fallback
   const appConfig = req.config;
@@ -198,6 +193,8 @@ export async function loadEphemeralAgent(
   if (toggleToolOptions) {
     result.tool_options = toggleToolOptions;
   }
+  /** Aralab patch 17: `initializeAgent` appends the note once, after instructions resolve. */
+  markAralabMcpRemoved(result, aralabMcp.removed);
 
   const artifacts = resolveSpecArtifacts(ephemeralAgent?.artifacts, modelSpec?.artifacts);
   if (artifacts != null) {

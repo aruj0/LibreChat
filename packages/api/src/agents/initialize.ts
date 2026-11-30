@@ -81,6 +81,12 @@ import {
   MAX_PRIMED_SKILLS_PER_TURN,
 } from './skills';
 import {
+  aralabMcpServersOf,
+  stripAralabGatedMcpTools,
+  getAralabMcpRemovedMarker,
+  withAralabMcpUnavailableNote,
+} from '~/aralab/mcpEndpoints';
+import {
   resolveChatProjectFiles,
   resolveChatProjectPolicyFiles,
   toCanonicalProjectResource,
@@ -119,11 +125,6 @@ import {
   restoreAgentInferenceInput,
   retainAgentInferenceInput,
 } from './inference';
-import {
-  aralabMcpServersOf,
-  stripAralabGatedMcpTools,
-  withAralabMcpUnavailableNote,
-} from '~/aralab/mcpEndpoints';
 import {
   formatChatProjectInstructions,
   hydrateChatProjectContextResources,
@@ -1447,10 +1448,14 @@ export async function initializeAgent(
    * agents on its endpoints. Keyed on the served endpoint name, before provider setup
    * remaps a custom endpoint to its client. Stripped from the healed keys, before any
    * reader (skills union, resources, tool loading, deferral) sees them; the skill-added
-   * `allowed-tools` are stripped below. The note is appended once instructions resolve.
+   * `allowed-tools` are stripped below. The note is appended once instructions resolve,
+   * also for servers a loader already dropped (its symbol-keyed marker, never serialized).
    */
   const aralabMcpGate = stripAralabGatedMcpTools(agent.tools ?? undefined, agent.provider);
-  const aralabMcpRemoved: string[] = [...aralabMcpGate.removed];
+  const aralabMcpRemoved: string[] = [
+    ...getAralabMcpRemovedMarker(agent),
+    ...aralabMcpGate.removed,
+  ];
   if (aralabMcpGate.removed.length > 0) {
     agent.tools = aralabMcpGate.tools;
   }
@@ -2824,7 +2829,7 @@ export async function initializeAgent(
     logger.info(
       `[initializeAgent] Aralab patch 17: removed MCP server(s) ${JSON.stringify(
         aralabMcpServersOf(aralabMcpRemoved),
-      )} (${aralabMcpRemoved.length} tool key(s)) for provider ${JSON.stringify(provider)}; not in ARALAB_MCP_ENDPOINTS for it`,
+      )} for provider ${JSON.stringify(provider)}; not in ARALAB_MCP_ENDPOINTS for it`,
     );
     agent.instructions = withAralabMcpUnavailableNote(agent.instructions);
   }

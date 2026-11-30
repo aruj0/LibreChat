@@ -188,6 +188,30 @@ export function filterAralabAllowedMcpServers(
   return { servers: kept, removed };
 }
 
+/**
+ * Marker the loaders (`loadEphemeralAgent`, `loadAddedAgent`) put on an agent whose gated
+ * servers they dropped, so `initializeAgent` appends the note once, after instructions
+ * resolve. Symbol-keyed, like `inference.ts`'s `agentInferenceSource`: it survives object
+ * spreads but is never part of `JSON.stringify`, BSON or `Object.keys`, so it is neither
+ * sent to the model nor persisted.
+ */
+const mcpRemovedMarker = Symbol('aralabMcpRemoved');
+type WithMcpRemovedMarker = { [mcpRemovedMarker]?: string[] };
+
+/** Records on the agent object the servers a loader dropped (merged, deduplicated). */
+export function markAralabMcpRemoved(agent: object, servers: readonly string[]): void {
+  if (servers.length === 0) {
+    return;
+  }
+  const target = agent as WithMcpRemovedMarker;
+  target[mcpRemovedMarker] = [...new Set([...(target[mcpRemovedMarker] ?? []), ...servers])];
+}
+
+/** The servers a loader dropped for this agent, or an empty list. */
+export function getAralabMcpRemovedMarker(agent: object | null | undefined): string[] {
+  return [...((agent as WithMcpRemovedMarker | null | undefined)?.[mcpRemovedMarker] ?? [])];
+}
+
 /** Instructions with the unavailable-tools note appended (as the stable block's last part). */
 export function withAralabMcpUnavailableNote(instructions: string | null | undefined): string {
   return [instructions, ARALAB_MCP_UNAVAILABLE_NOTE].filter(Boolean).join('\n\n');

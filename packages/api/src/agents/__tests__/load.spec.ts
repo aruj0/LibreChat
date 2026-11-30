@@ -12,6 +12,7 @@ import type {
 import type { AppConfig } from '@librechat/data-schemas';
 import type { LoadAgentParams, LoadAgentDeps } from '../load';
 import { STANDARD_MCP_CAPABILITY_PROFILE } from '~/mcp/capabilities';
+import { getAralabMcpRemovedMarker } from '~/aralab/mcpEndpoints';
 import { loadAddedAgent } from '../added';
 import { loadAgent } from '../load';
 
@@ -1699,7 +1700,8 @@ describe('loadAgent', () => {
       expect(result?.tools).not.toContain('tool_mcp_m365');
       /** `applyContextToAgent` reads this for `serverInstructions`. */
       expect(body.ephemeralAgent.mcp).toEqual(['phc-api']);
-      expect(result?.instructions).toBe(NOTE);
+      expect(result?.instructions ?? '').not.toContain(NOTE);
+      expect(getAralabMcpRemovedMarker(result!)).toEqual(['m365']);
     });
 
     test('a model spec mcpServers seed on Claude drops m365', async () => {
@@ -1748,7 +1750,8 @@ describe('loadAgent', () => {
       expect(selectedServerNames()).toEqual(['phc-api']);
       expect(result?.tools).toContain('tool_mcp_phc-api');
       expect(result?.tools).not.toContain('tool_mcp_m365');
-      expect(result?.instructions).toBe(NOTE);
+      expect(result?.instructions ?? '').not.toContain(NOTE);
+      expect(getAralabMcpRemovedMarker(result!)).toEqual(['m365']);
     });
 
     test('an added Claude pane mirroring an Aralab GPT primary drops the m365 tools', async () => {
@@ -1766,7 +1769,8 @@ describe('loadAgent', () => {
       );
 
       expect(result?.tools).toEqual(['tool_mcp_phc-api', 'web_search']);
-      expect(result?.instructions).toBe(NOTE);
+      expect(result?.instructions ?? '').not.toContain(NOTE);
+      expect(getAralabMcpRemovedMarker(result!)).toEqual(['m365']);
     });
 
     test('an added Aralab GPT pane keeps m365', async () => {

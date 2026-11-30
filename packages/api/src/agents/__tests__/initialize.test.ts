@@ -8067,4 +8067,97 @@ describe('initializeAgent — Aralab patch 17 MCP endpoint gating', () => {
     expect(requested).not.toContain(M365_TOOL);
     expect(requested).toContain('read_file');
   });
+
+  /** Runs the real ephemeral loader (chat MCP picker on Claude asks for m365), then init. */
+  async function initializeLoaded(
+    promptPrefix: string,
+    extra: {
+      extraDb?: Partial<InitializeAgentDbMethods>;
+      extraParams?: Record<string, unknown>;
+    } = {},
+  ) {
+    const { loadEphemeralAgent } = await import('../load');
+    const loaded = await loadEphemeralAgent(
+      {
+        req: {
+          user: { id: 'user-1', role: 'USER' },
+          config: { mcpConfig: {} } as never,
+          body: { promptPrefix, ephemeralAgent: { mcp: ['m365'] } },
+        },
+        endpoint: 'Claude',
+        model_parameters: { model: 'claude' } as never,
+      },
+      {
+        getAgent: async () => null,
+        getMCPServerTools: async (_userId: string, server: string) => ({
+          [`list-mail-messages${Constants.mcp_delimiter}${server}`]: {},
+        }),
+        getAccessibleMCPServers: async () => ({ m365: { chatMenu: true } }) as never,
+      },
+    );
+    expect(loaded?.tools ?? []).toEqual([]);
+    expect(loaded?.instructions).toBe(promptPrefix);
+    const { req, res, loadTools, db } = createMocks({
+      provider: 'Claude',
+      overrideProvider: Providers.OPENAI,
+    });
+    const result = await initializeAgent(
+      {
+        req,
+        res,
+        agent: loaded!,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set(['Claude']),
+        isInitialAgent: true,
+        ...extra.extraParams,
+      },
+      { ...db, ...extra.extraDb },
+    );
+    return { result, loadTools };
+  }
+
+  const countNote = (result: {
+    instructions?: string | null;
+    additional_instructions?: string | null;
+  }) =>
+    `${result.instructions ?? ''}\n${result.additional_instructions ?? ''}`.split(NOTE).length - 1;
+
+  it('a loader-dropped server: the note is in instructions once, also with a temporal prompt', async () => {
+    const { result } = await initializeLoaded('You help. Today is {{current_date}}.');
+    expect(result.instructions).toBe(NOTE);
+    expect(result.additional_instructions ?? '').toMatch(/^You help\. Today is \d{4}-\d{2}-\d{2}/);
+    expect(result.additional_instructions ?? '').not.toContain(NOTE);
+    expect(countNote(result)).toBe(1);
+  });
+
+  it('a loader-dropped server plus a skill naming an m365 key: the note appears once', async () => {
+    const { Types } = await import('mongoose');
+    const skillId = new Types.ObjectId();
+    const getSkillByName = jest.fn().mockResolvedValue({
+      _id: skillId,
+      name: 'mail-skill',
+      body: 'body of mail-skill',
+      author: { toString: () => 'user-1' } as unknown as import('mongoose').Types.ObjectId,
+      allowedTools: [`send-mail${Constants.mcp_delimiter}m365`, 'read_file'],
+    });
+    const { result, loadTools } = await initializeLoaded('Base.', {
+      extraDb: {
+        getSkillByName,
+        listSkillsByAccess: async () => ({ skills: [], has_more: false, after: null }),
+      } as Partial<InitializeAgentDbMethods>,
+      extraParams: { accessibleSkillIds: [skillId], manualSkills: ['mail-skill'] },
+    });
+    expect(loadTools.mock.calls[0][0].tools).not.toContain(
+      `send-mail${Constants.mcp_delimiter}m365`,
+    );
+    expect(result.instructions).toBe(`Base.\n\n${NOTE}`);
+    expect(countNote(result)).toBe(1);
+  });
+
+  it('the loader marker is not an enumerable string key and is not serialized', async () => {
+    const { result } = await initializeLoaded('Base.');
+    expect(Object.keys(result).some((key) => /aralab/i.test(key))).toBe(false);
+    expect(JSON.stringify({ ...result, tools: undefined })).not.toMatch(/aralabMcpRemoved/);
+  });
 });

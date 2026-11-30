@@ -16,9 +16,10 @@ import type { AppConfig } from '@librechat/data-schemas';
 import type { MCPClientCapabilityProfile } from '~/mcp/capabilities';
 import type { ParsedServerConfig } from '~/mcp/types';
 import {
+  aralabMcpServersOf,
+  markAralabMcpRemoved,
   stripAralabGatedMcpTools,
   filterAralabAllowedMcpServers,
-  withAralabMcpUnavailableNote,
 } from '~/aralab/mcpEndpoints';
 import {
   resolveEphemeralTools,
@@ -192,15 +193,13 @@ export async function loadAddedAgent(
     const mirrored = stripAralabGatedMcpTools(primaryAgent.tools, endpoint);
     const result: Record<string, unknown> = {
       id: ephemeralId,
-      instructions:
-        mirrored.removed.length > 0
-          ? withAralabMcpUnavailableNote(promptPrefix)
-          : promptPrefix || '',
+      instructions: promptPrefix || '',
       provider: endpoint,
       model_parameters: {},
       model,
       tools: mirrored.tools,
     };
+    markAralabMcpRemoved(result, aralabMcpServersOf(mirrored.removed));
     applyModelSpecSkills(
       result,
       modelSpec,
@@ -303,11 +302,7 @@ export async function loadAddedAgent(
 
   const result: Record<string, unknown> = {
     id: ephemeralId,
-    /** Aralab patch 17: the gated servers never reach `initializeAgent`, so the note goes here. */
-    instructions:
-      aralabMcp.removed.length > 0
-        ? withAralabMcpUnavailableNote(promptPrefix)
-        : promptPrefix || '',
+    instructions: promptPrefix || '',
     provider: endpoint,
     model_parameters,
     model,
@@ -329,6 +324,8 @@ export async function loadAddedAgent(
   if (toggleToolOptions) {
     result.tool_options = toggleToolOptions;
   }
+  /** Aralab patch 17: `initializeAgent` appends the note once, after instructions resolve. */
+  markAralabMcpRemoved(result, aralabMcp.removed);
 
   return result as unknown as Agent;
 }

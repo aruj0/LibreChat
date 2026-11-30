@@ -37,6 +37,8 @@ jest.mock('~/server/middleware', () => ({
 }));
 
 jest.mock('~/server/middleware/validate/subagentThreadTurn', () => (_req, _res, next) => next());
+/* Aralab patch 18 middleware: pass-through here, covered by its own specs. */
+jest.mock('~/server/middleware/aralabConvoLock', () => (_req, _res, next) => next());
 
 jest.mock('~/server/services/Endpoints/agents', () => ({
   initializeClient: jest.fn(),

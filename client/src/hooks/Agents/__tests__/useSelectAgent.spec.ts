@@ -175,6 +175,62 @@ describe('useSelectAgent', () => {
     expect(mockFetchQuery).not.toHaveBeenCalled();
   });
 
+  describe('Aralab patch 18: an existing chat keeps its model', () => {
+    const select = async (conversation: Partial<TConversation>, agentId: string) => {
+      mockAgentsMap = undefined;
+      /* mockReset: an earlier test leaves an unconsumed mockResolvedValueOnce queued. */
+      mockGetConversation.mockReset();
+      mockGetConversation.mockResolvedValue(conversation as TConversation);
+      const { result } = renderHook(() => useSelectAgent());
+      await act(async () => {
+        await result.current.onSelect(agentId);
+      });
+    };
+
+    it('opens a new chat for another agent', async () => {
+      const conversation = {
+        conversationId: 'saved-chat',
+        endpoint: EModelEndpoint.agents,
+        agent_id: 'agent_old',
+      };
+      await select(conversation, 'agent_new');
+      expect(mockGetDefaultConversation).not.toHaveBeenCalled();
+      expect(mockNewConversation).toHaveBeenCalledTimes(1);
+      expect(mockNewConversation.mock.calls[0][0].template).toMatchObject({
+        conversationId: 'new',
+        endpoint: EModelEndpoint.agents,
+        agent_id: 'agent_new',
+      });
+      expect(conversation.agent_id).toBe('agent_old');
+    });
+
+    it('opens a new chat for an agent picked in a spec chat', async () => {
+      await select(
+        {
+          conversationId: 'saved-chat',
+          endpoint: 'Aralab GPT' as EModelEndpoint,
+          model: 'm',
+          spec: 'aralab-gpt',
+        },
+        'agent_new',
+      );
+      expect(mockGetDefaultConversation).not.toHaveBeenCalled();
+      expect(mockNewConversation.mock.calls[0][0].template.conversationId).toBe('new');
+    });
+
+    it('keeps the chat when its own agent is picked again', async () => {
+      await select(
+        { conversationId: 'saved-chat', endpoint: EModelEndpoint.agents, agent_id: 'agent_old' },
+        'agent_old',
+      );
+      /* Upstream in-place path: the next state is built from the current conversation. */
+      expect(mockGetDefaultConversation).toHaveBeenCalledTimes(1);
+      expect(mockGetDefaultConversation.mock.calls[0][0].conversation.conversationId).toBe(
+        'saved-chat',
+      );
+    });
+  });
+
   describe('agents catalog readiness', () => {
     const renderSelection = () =>
       renderHook(() => ({

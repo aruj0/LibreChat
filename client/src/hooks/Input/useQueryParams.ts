@@ -40,6 +40,7 @@ import {
 import { useAuthContext, useAgentsMap, useDefaultConvo, useSubmitMessage } from '~/hooks';
 import { useChatContext, useChatFormContext } from '~/Providers';
 import { isHistoryRevalidating } from '~/hooks/Chat/ask/guards';
+import { isAralabModelSwitch } from '~/utils/aralabConvoLock';
 import { consumeComposerQuery } from '~/utils/drafts';
 import store from '~/store';
 
@@ -422,7 +423,9 @@ export default function useQueryParams({
       clearModelForNonEphemeralAgent(template);
 
       const isModular = isCurrentModular && isNewModular && shouldSwitch;
-      if (isExistingConversation && isModular) {
+      /* Aralab patch 18: URL settings for another model on a chat with messages open a new chat. */
+      const opensNewChat = isAralabModelSwitch(conversation, newPreset);
+      if (isExistingConversation && isModular && !opensNewChat) {
         template.endpointType = newEndpointType as EModelEndpoint | undefined;
 
         const currentConvo = getDefaultConversation({

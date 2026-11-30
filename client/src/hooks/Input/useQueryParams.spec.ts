@@ -282,6 +282,45 @@ describe('useQueryParams', () => {
     };
   };
 
+  describe('Aralab patch 18: URL settings on an existing chat (modular)', () => {
+    beforeEach(() => {
+      (useRecoilValue as jest.Mock).mockImplementation((atom) => {
+        if (atom === store.modularChat) return true;
+        if (atom === store.availableTools) return [];
+        return null;
+      });
+    });
+
+    it('opens a new chat for another model instead of switching the chat in place', () => {
+      const conversation = {
+        conversationId: 'saved-chat',
+        endpoint: 'MyProvider' as EModelEndpoint,
+        endpointType: EModelEndpoint.custom,
+        model: 'model-a',
+      };
+      (useLocation as jest.Mock).mockReturnValue({ pathname: '/c/saved-chat', key: 'origin' });
+      const hook = mountQuery(
+        { agent_id: 'agent_other' },
+        { modelSpecs: { list: [] } },
+        {
+          conversation,
+          queryClient: { getQueryState: () => ({ status: 'success', data: [] }) },
+        },
+      );
+      expect(hook.mockNewConversation).toHaveBeenCalledTimes(1);
+      const [{ template, preset }] = hook.mockNewConversation.mock.calls[0];
+      expect(template.conversationId).toBeUndefined();
+      expect(preset).toMatchObject({ endpoint: 'agents', agent_id: 'agent_other' });
+      expect(jest.mocked(useDefaultConvo).mock.results[0].value).not.toHaveBeenCalled();
+      expect(conversation).toEqual({
+        conversationId: 'saved-chat',
+        endpoint: 'MyProvider',
+        endpointType: EModelEndpoint.custom,
+        model: 'model-a',
+      });
+    });
+  });
+
   it('shows the URL prompt and pending state before the requested agent is ready', () => {
     const hook = mountQuery({ agent_id: 'agent_test', q: 'hi', submit: 'true' });
     expect(hook.mockSetValue).toHaveBeenCalledWith('text', 'hi', { shouldValidate: true });

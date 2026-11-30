@@ -4,6 +4,7 @@ import type { TConversation, TPreset, Agent } from 'librechat-data-provider';
 import useGetConversation from '~/hooks/Conversations/useGetConversation';
 import useDefaultConvo from '~/hooks/Conversations/useDefaultConvo';
 import { useAgentsMapContext } from '~/Providers/AgentsMapContext';
+import { isAralabModelSwitch } from '~/utils/aralabConvoLock';
 import { activateCatalog } from '~/hooks/useCatalogWarmup';
 import { logger, specDisplayFieldReset } from '~/utils';
 import useNewConvo from '~/hooks/useNewConvo';
@@ -18,7 +19,12 @@ export default function useSelectAgent() {
     async (agent: Partial<Agent>, template: Partial<TPreset | TConversation>) => {
       const conversation = await getConversation();
       logger.log('conversation', 'Updating conversation with agent', agent);
-      if (isAssistantsEndpoint(conversation?.endpoint)) {
+      /* Aralab patch 18: another agent in a chat with messages opens a new chat (the template
+       * carries `conversationId: new`); the current conversation is left untouched. */
+      if (
+        isAssistantsEndpoint(conversation?.endpoint) ||
+        isAralabModelSwitch(conversation, { endpoint: EModelEndpoint.agents, agent_id: agent.id })
+      ) {
         newConversation({
           template: { ...(template as Partial<TConversation>) },
           preset: template as Partial<TPreset>,

@@ -129,6 +129,7 @@ export * from './aralab/codeEndpoints';
 export * from './aralab/mcpEndpoints';
 export * from './aralab/encrypted';
 export * from './aralab/returnedFiles';
+export * from './aralab/convoLock';
 /* Traces */
 export * from './traces';
 /* Insights */

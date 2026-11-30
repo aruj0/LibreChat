@@ -26,6 +26,8 @@ jest.mock(
     (...args) =>
       mockPass(...args),
 );
+/* Aralab patch 18 middleware: pass-through here, covered by its own specs. */
+jest.mock('~/server/middleware/aralabConvoLock', () => (_req, _res, next) => next());
 jest.mock('~/server/services/Endpoints/agents', () => ({ initializeClient: jest.fn() }));
 jest.mock('~/server/services/Endpoints/agents/title', () => jest.fn());
 jest.mock('~/models', () => ({ getFiles: jest.fn(), getRoleByName: jest.fn() }));

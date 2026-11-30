@@ -21,6 +21,7 @@ import {
 } from '~/data-provider';
 import useGetConversation from '~/hooks/Conversations/useGetConversation';
 import useDefaultConvo from '~/hooks/Conversations/useDefaultConvo';
+import { isAralabModelSwitch } from '~/utils/aralabConvoLock';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import { useAuthContext } from '~/hooks/AuthContext';
 import { NotificationSeverity } from '~/common';
@@ -199,7 +200,9 @@ export default function usePresets(index = 0) {
     newPreset.modelLabel = newPreset.modelLabel ?? null;
     const isModular = isCurrentModular && isNewModular && shouldSwitch;
     const disableParams = newPreset.defaultPreset === true;
-    if (isExistingConversation && isModular) {
+    /* Aralab patch 18: a preset on another model in a chat with messages opens a new chat. */
+    const opensNewChat = isAralabModelSwitch(conversation, newPreset);
+    if (isExistingConversation && isModular && !opensNewChat) {
       const currentConvo = getDefaultConversation({
         /* target endpointType is necessary to avoid endpoint mixing */
         conversation: {

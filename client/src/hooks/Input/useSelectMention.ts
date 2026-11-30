@@ -17,6 +17,7 @@ import {
   getConvoSwitchLogic,
   logger,
 } from '~/utils';
+import { isAralabModelSwitch } from '~/utils/aralabConvoLock';
 import { useDefaultConvo } from '~/hooks';
 import store from '~/store';
 
@@ -96,7 +97,12 @@ export default function useSelectMention({
       }
 
       const isModular = isCurrentModular && isNewModular && shouldSwitch;
-      if (isExistingConversation && isModular) {
+      /* Aralab patch 18: another spec in a chat with messages opens a new chat. */
+      const opensNewChat = isAralabModelSwitch(conversation, {
+        endpoint: newEndpoint,
+        spec: spec.name,
+      });
+      if (isExistingConversation && isModular && !opensNewChat) {
         template.endpointType = newEndpointType as EModelEndpoint | undefined;
 
         const currentConvo = getDefaultConversation({
@@ -185,7 +191,20 @@ export default function useSelectMention({
       template.spec = null;
       template.iconURL = null;
       template.modelLabel = null;
-      if (isExistingConversation && isCurrentModular && isNewModular && shouldSwitch) {
+      /* Aralab patch 18: another endpoint, model or agent in a chat with messages opens a new chat. */
+      const opensNewChat = isAralabModelSwitch(conversation, {
+        endpoint: newEndpoint,
+        model: template.model,
+        agent_id: template.agent_id,
+        spec: null,
+      });
+      if (
+        isExistingConversation &&
+        isCurrentModular &&
+        isNewModular &&
+        shouldSwitch &&
+        !opensNewChat
+      ) {
         template.endpointType = newEndpointType;
 
         const currentConvo = getDefaultConversation({
@@ -264,7 +283,9 @@ export default function useSelectMention({
       newPreset.modelLabel = newPreset.modelLabel ?? null;
       const isModular = isCurrentModular && isNewModular && shouldSwitch;
       const disableParams = newPreset.defaultPreset === true;
-      if (isExistingConversation && isModular) {
+      /* Aralab patch 18: a preset on another model in a chat with messages opens a new chat. */
+      const opensNewChat = isAralabModelSwitch(conversation, newPreset);
+      if (isExistingConversation && isModular && !opensNewChat) {
         template.endpointType = newEndpointType as EModelEndpoint | undefined;
         template.spec = null;
         template.iconURL = null;

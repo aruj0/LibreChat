@@ -16,11 +16,15 @@ import type { AppConfig } from '@librechat/data-schemas';
 import type { MCPClientCapabilityProfile } from '~/mcp/capabilities';
 import type { ParsedServerConfig } from '~/mcp/types';
 import {
+  stripAralabGatedMcpTools,
+  filterAralabAllowedMcpServers,
+  withAralabMcpUnavailableNote,
+} from '~/aralab/mcpEndpoints';
+import {
   resolveEphemeralTools,
   resolveEphemeralMCPServers,
   synthesizeToggleToolOptions,
 } from '~/agents/toggles';
-import { stripAralabGatedMcpTools, filterAralabAllowedMcpServers } from '~/aralab/mcpEndpoints';
 import { requiresEphemeralUserConnection, validateMCPServerConfig } from '~/mcp/utils';
 import { resolveMCPClientCapabilityProfile } from '~/mcp/capabilities';
 import { resolveAralabSkillsToggle } from '~/aralab/codeEndpoints';
@@ -184,14 +188,18 @@ export async function loadAddedAgent(
     });
     const ephemeralId = encodeEphemeralAgentId({ endpoint, model, sender, index: 1 });
 
+    /** Aralab patch 17: the primary's tools were gated for its endpoint, not this one. */
+    const mirrored = stripAralabGatedMcpTools(primaryAgent.tools, endpoint);
     const result: Record<string, unknown> = {
       id: ephemeralId,
-      instructions: promptPrefix || '',
+      instructions:
+        mirrored.removed.length > 0
+          ? withAralabMcpUnavailableNote(promptPrefix)
+          : promptPrefix || '',
       provider: endpoint,
       model_parameters: {},
       model,
-      /** Aralab patch 17: the primary's tools were gated for its endpoint, not this one. */
-      tools: stripAralabGatedMcpTools(primaryAgent.tools, endpoint).tools,
+      tools: mirrored.tools,
     };
     applyModelSpecSkills(
       result,
@@ -295,7 +303,11 @@ export async function loadAddedAgent(
 
   const result: Record<string, unknown> = {
     id: ephemeralId,
-    instructions: promptPrefix || '',
+    /** Aralab patch 17: the gated servers never reach `initializeAgent`, so the note goes here. */
+    instructions:
+      aralabMcp.removed.length > 0
+        ? withAralabMcpUnavailableNote(promptPrefix)
+        : promptPrefix || '',
     provider: endpoint,
     model_parameters,
     model,

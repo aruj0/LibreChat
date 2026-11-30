@@ -122,7 +122,7 @@ import {
 import {
   aralabMcpServersOf,
   stripAralabGatedMcpTools,
-  ARALAB_MCP_UNAVAILABLE_NOTE,
+  withAralabMcpUnavailableNote,
 } from '~/aralab/mcpEndpoints';
 import {
   formatChatProjectInstructions,
@@ -2826,9 +2826,7 @@ export async function initializeAgent(
         aralabMcpServersOf(aralabMcpRemoved),
       )} (${aralabMcpRemoved.length} tool key(s)) for provider ${JSON.stringify(provider)}; not in ARALAB_MCP_ENDPOINTS for it`,
     );
-    agent.instructions = [agent.instructions, ARALAB_MCP_UNAVAILABLE_NOTE]
-      .filter(Boolean)
-      .join('\n\n');
+    agent.instructions = withAralabMcpUnavailableNote(agent.instructions);
   }
 
   /**

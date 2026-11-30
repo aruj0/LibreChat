@@ -188,6 +188,11 @@ export function filterAralabAllowedMcpServers(
   return { servers: kept, removed };
 }
 
+/** Instructions with the unavailable-tools note appended (as the stable block's last part). */
+export function withAralabMcpUnavailableNote(instructions: string | null | undefined): string {
+  return [instructions, ARALAB_MCP_UNAVAILABLE_NOTE].filter(Boolean).join('\n\n');
+}
+
 /** The distinct servers of removed tool keys, for logging (never tool arguments). */
 export function aralabMcpServersOf(tools: readonly string[]): string[] {
   return [...new Set(tools.map((tool) => serverOfToolKey(tool) ?? tool))];

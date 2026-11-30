@@ -24,9 +24,9 @@ import {
   resolveEphemeralMCPServers,
   synthesizeToggleToolOptions,
 } from '~/agents/toggles';
+import { filterAralabAllowedMcpServers, withAralabMcpUnavailableNote } from '~/aralab/mcpEndpoints';
 import { requiresEphemeralUserConnection, validateMCPServerConfig } from '~/mcp/utils';
 import { resolveMCPClientCapabilityProfile } from '~/mcp/capabilities';
-import { filterAralabAllowedMcpServers } from '~/aralab/mcpEndpoints';
 import { resolveAralabSkillsToggle } from '~/aralab/codeEndpoints';
 import { getLookupConcurrency } from '~/utils/concurrency';
 import { getCustomEndpointConfig } from '~/app/config';
@@ -151,8 +151,13 @@ export async function loadEphemeralAgent(
   const requestPromptPrefix = req.body?.promptPrefix;
   const { promptPrefix: modelPromptPrefix, ...safeModelParameters } =
     model_parameters as ModelParametersWithPromptPrefix;
-  const instructions =
+  const promptInstructions =
     typeof modelPromptPrefix === 'string' ? modelPromptPrefix : requestPromptPrefix;
+  /** Aralab patch 17: the gated servers never reach `initializeAgent`, so the note goes here. */
+  const instructions =
+    aralabMcp.removed.length > 0
+      ? withAralabMcpUnavailableNote(promptInstructions)
+      : promptInstructions;
 
   // Get endpoint config for modelDisplayLabel fallback
   const appConfig = req.config;

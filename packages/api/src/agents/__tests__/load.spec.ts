@@ -1631,6 +1631,8 @@ describe('loadAgent', () => {
 
   describe('Aralab patch 17: gated MCP servers only on listed endpoints', () => {
     const { EPHEMERAL_AGENT_ID } = Constants;
+    const NOTE =
+      'Some tools (Microsoft 365) are not available with this model. If the user asks for them, tell them to switch to one of the Aralab models.';
     const saved = process.env.ARALAB_MCP_ENDPOINTS;
     const config = {
       mcpConfig: {},
@@ -1697,6 +1699,7 @@ describe('loadAgent', () => {
       expect(result?.tools).not.toContain('tool_mcp_m365');
       /** `applyContextToAgent` reads this for `serverInstructions`. */
       expect(body.ephemeralAgent.mcp).toEqual(['phc-api']);
+      expect(result?.instructions).toBe(NOTE);
     });
 
     test('a model spec mcpServers seed on Claude drops m365', async () => {
@@ -1714,6 +1717,7 @@ describe('loadAgent', () => {
       expect(selectedServerNames()).toEqual(['m365', 'phc-api']);
       expect(result?.tools).toContain('tool_mcp_m365');
       expect(body.ephemeralAgent.mcp).toEqual(['m365', 'phc-api']);
+      expect(result?.instructions ?? '').not.toContain(NOTE);
     });
 
     test('unset: upstream behaviour on Claude', async () => {
@@ -1744,6 +1748,7 @@ describe('loadAgent', () => {
       expect(selectedServerNames()).toEqual(['phc-api']);
       expect(result?.tools).toContain('tool_mcp_phc-api');
       expect(result?.tools).not.toContain('tool_mcp_m365');
+      expect(result?.instructions).toBe(NOTE);
     });
 
     test('an added Claude pane mirroring an Aralab GPT primary drops the m365 tools', async () => {
@@ -1761,6 +1766,7 @@ describe('loadAgent', () => {
       );
 
       expect(result?.tools).toEqual(['tool_mcp_phc-api', 'web_search']);
+      expect(result?.instructions).toBe(NOTE);
     });
 
     test('an added Aralab GPT pane keeps m365', async () => {
@@ -1773,6 +1779,7 @@ describe('loadAgent', () => {
       );
 
       expect(result?.tools).toContain('tool_mcp_m365');
+      expect(result?.instructions ?? '').not.toContain(NOTE);
     });
   });
 

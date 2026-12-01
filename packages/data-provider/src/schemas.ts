@@ -450,6 +450,8 @@ export const defaultAgentFormValues = {
   /** Master toggle for skill use on this agent. `true` activates skills
    *  (full catalog unless `skills` narrows it). Anything else = inactive. */
   skills_enabled: undefined as boolean | undefined,
+  /** Scope guard: only an explicit `false` turns it off; untouched sends nothing. */
+  scope_guard: undefined as boolean | undefined,
   /** Enables runtime skill creation without exposing an existing skill catalog. */
   skill_authoring_enabled: undefined as boolean | undefined,
   /** Explicit catalog scope. Missing preserves the legacy enabled + empty = all behavior. */

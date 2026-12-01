@@ -159,6 +159,8 @@ function AgentSelect({
         repositoryInstructions: fullAgent.repositoryInstructions,
         code_workspace_id: fullAgent.code_workspace_id,
         git_identity: fullAgent.git_identity,
+        /** Explicit so a previous agent's `false` never lingers when this one has no stored value. */
+        scope_guard: fullAgent.scope_guard ?? undefined,
         instructionsSource: resolvedInstructionsSource,
         instructionsPrompt: resolvedInstructionsPrompt,
       };

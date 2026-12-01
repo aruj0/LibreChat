@@ -65,6 +65,20 @@ const createForm = (): AgentForm => ({
 });
 
 describe('composeAgentUpdatePayload', () => {
+  it('an untouched switch sends no scope_guard', () => {
+    const { payload } = composeAgentUpdatePayload(createForm(), 'agent_123', undefined, {
+      instructionsPromptChanged: false,
+    });
+    expect(payload.scope_guard).toBeUndefined();
+  });
+  it('a switched-off agent sends scope_guard false', () => {
+    const form = createForm();
+    form.scope_guard = false;
+    const { payload } = composeAgentUpdatePayload(form, 'agent_123', undefined, {
+      instructionsPromptChanged: false,
+    });
+    expect(payload.scope_guard).toBe(false);
+  });
   it('preserves a legacy chain on unrelated saves and sends explicit removal', () => {
     const form = createForm();
     form.agent_ids = ['first', 'second'];

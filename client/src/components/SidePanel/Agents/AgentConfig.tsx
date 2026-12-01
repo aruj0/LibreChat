@@ -13,6 +13,7 @@ import { validateEmail, cn } from '~/utils';
 import Instructions from './Instructions';
 import FileContext from './FileContext';
 import AgentAvatar from './AgentAvatar';
+import ScopeGuard from './ScopeGuard';
 import Starters from './Starters';
 
 const fieldClass = 'h-9';
@@ -126,6 +127,7 @@ export default function AgentConfig({
         promptStatus={instructionsPromptStatus}
         onRetryLoad={onRetryInstructionsPrompt}
       />
+      <ScopeGuard />
 
       {/* TOOLS — unified built-ins / tools / actions / mcp / skills */}
       <ToolsSection agentId={agent_id} />

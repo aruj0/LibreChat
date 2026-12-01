@@ -96,6 +96,8 @@
   "com_agents_results_for": "Resultados para '{{query}}'",
   "com_agents_run_code_files": "Os ficheiros abaixo destinam-se apenas ao Ambiente de Código:",
   "com_agents_run_code_info": "Permite ao agente escrever e executar código num ambiente isolado e seguro para realizar cálculos, análise de dados e processamento de ficheiros.",
+  "com_agents_scope_guard": "Manter no seu propósito",
+  "com_agents_scope_guard_info": "Recusa pedidos claramente alheios às instruções acima. Funciona tão bem quanto essas instruções disserem para que serve o agente.",
   "com_agents_search_aria": "Pesquisar agentes",
   "com_agents_search_empty_heading": "Sem resultados de pesquisa",
   "com_agents_search_info": "Permite ao agente pesquisar na Web informação atualizada e citar as respetivas fontes. Requer um fornecedor de pesquisa configurado.",

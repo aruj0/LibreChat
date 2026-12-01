@@ -525,6 +525,8 @@
   "com_agents_recommended": "Our recommended agents",
   "com_agents_run_code_files": "Files below are for Code Environment only:",
   "com_agents_run_code_info": "Lets the agent write and run code in a secure sandbox to handle calculations, data analysis, and file processing.",
+  "com_agents_scope_guard": "Keep to its purpose",
+  "com_agents_scope_guard_info": "Declines requests clearly unrelated to the instructions above. It works only as well as those instructions say what the agent is for.",
   "com_agents_search_aria": "Search agents",
   "com_agents_search_empty_heading": "No search results",
   "com_agents_search_info": "Lets the agent search the web for current information and cite its sources. Requires a configured search provider.",

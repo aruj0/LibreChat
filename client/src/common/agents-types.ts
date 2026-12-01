@@ -50,6 +50,8 @@ export type AgentForm = {
   tool_options?: AgentToolOptions;
   skills?: string[];
   skills_enabled?: boolean;
+  /** Aralab patch 19: only an explicit `false` turns the scope guard off. */
+  scope_guard?: boolean;
   skill_authoring_enabled?: boolean;
   skills_scope?: SkillsScope;
   /** Memory partition: 'agent' isolates memories per (user, agent); default shared pool */

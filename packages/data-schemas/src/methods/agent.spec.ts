@@ -2852,6 +2852,70 @@ describe('Agent Methods', () => {
       expect((await revertAgentVersion({ id: agentId }, 0))?.code_workspace_id).toBeUndefined();
     });
 
+    describe('scope_guard', () => {
+      const rawDoc = (id: string) =>
+        mongoose.connection.collection('agents').findOne({ id }) as Promise<Record<
+          string,
+          unknown
+        > | null>;
+
+      test('updateAgent stores scope_guard false and versions it', async () => {
+        const agentId = `agent_${uuidv4()}`;
+        await createAgent({
+          id: agentId,
+          provider: 'test',
+          model: 'test-model',
+          author: new mongoose.Types.ObjectId(),
+        });
+        const updated = await updateAgent({ id: agentId }, { scope_guard: false });
+        expect(updated!.scope_guard).toBe(false);
+        expect((await getAgent({ id: agentId }))!.scope_guard).toBe(false);
+        const versions = updated!.versions!;
+        expect(versions[versions.length - 1].scope_guard).toBe(false);
+      });
+
+      test('a new agent has no stored scope_guard', async () => {
+        const agentId = `agent_${uuidv4()}`;
+        await createAgent({
+          id: agentId,
+          provider: 'test',
+          model: 'test-model',
+          author: new mongoose.Types.ObjectId(),
+        });
+        const stored = await rawDoc(agentId);
+        expect(stored).not.toBeNull();
+        expect(Object.keys(stored!)).not.toContain('scope_guard');
+      });
+
+      test('reverting to a version from before the setting removes scope_guard', async () => {
+        const agentId = `agent_${uuidv4()}`;
+        await createAgent({
+          id: agentId,
+          provider: 'test',
+          model: 'test-model',
+          author: new mongoose.Types.ObjectId(),
+        });
+        await updateAgent({ id: agentId }, { scope_guard: false });
+        expect((await rawDoc(agentId))!.scope_guard).toBe(false);
+        await revertAgentVersion({ id: agentId }, 0);
+        const stored = await rawDoc(agentId);
+        expect(Object.keys(stored!)).not.toContain('scope_guard');
+      });
+
+      test("the builder's agent query returns scope_guard", async () => {
+        const agentId = `agent_${uuidv4()}`;
+        await createAgent({
+          id: agentId,
+          provider: 'test',
+          model: 'test-model',
+          author: new mongoose.Types.ObjectId(),
+        });
+        await updateAgent({ id: agentId }, { scope_guard: false });
+        const read = await getAgentWithVersionCount({ id: agentId });
+        expect(read!.scope_guard).toBe(false);
+      });
+    });
+
     test('restores machine selection opt-in and clears it when restoring an older version', async () => {
       const agentId = `agent_${uuidv4()}`;
       await createAgent({

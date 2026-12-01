@@ -444,6 +444,7 @@ type AgentBaseShape = {
   tools: z.ZodOptional<z.ZodArray<z.ZodString>>;
   skills: z.ZodOptional<z.ZodArray<z.ZodString>>;
   skills_enabled: z.ZodOptional<z.ZodBoolean>;
+  scope_guard: z.ZodOptional<z.ZodBoolean>;
   skill_authoring_enabled: z.ZodOptional<z.ZodBoolean>;
   skills_scope: z.ZodOptional<z.ZodEnum<typeof SkillsScope>>;
   memory_scope: z.ZodOptional<z.ZodEnum<typeof MemoryScope>>;
@@ -481,6 +482,7 @@ export const agentBaseSchema: z.ZodObject<AgentBaseShape> = z.object({
   tools: z.array(z.string()).optional(),
   skills: z.array(z.string()).optional(),
   skills_enabled: z.boolean().optional(),
+  scope_guard: z.boolean().optional(),
   skill_authoring_enabled: z.boolean().optional(),
   skills_scope: z.nativeEnum(SkillsScope).optional(),
   memory_scope: z.nativeEnum(MemoryScope).optional(),

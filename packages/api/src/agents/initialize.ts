@@ -2860,7 +2860,7 @@ export async function initializeAgent(
    * stays last. Subagents, handoffs, the Agents API and the memory agent never pass `true`.
    */
   if (params.scopeGuard === true) {
-    const scopeGuard = (agent as { scope_guard?: boolean | null }).scope_guard;
+    const scopeGuard = agent.scope_guard;
     if (isScopeGuarded({ id: agent.id, scope_guard: scopeGuard, hasOwnInstructions })) {
       const scopeTarget = {
         instructions: agent.instructions,

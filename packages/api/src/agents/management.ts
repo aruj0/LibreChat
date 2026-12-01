@@ -290,6 +290,7 @@ export function projectAgentManagementResponse(
     tools: source.tools,
     skills: source.skills,
     skills_enabled: source.skills_enabled,
+    scope_guard: source.scope_guard,
     skill_authoring_enabled: source.skill_authoring_enabled,
     skills_scope: source.skills_scope,
     memory_scope: source.memory_scope,

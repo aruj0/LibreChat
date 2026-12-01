@@ -2838,6 +2838,7 @@ export function createAgentMethods(
       'instructionsPrompt',
       'skills_scope',
       'skill_authoring_enabled',
+      'scope_guard',
     ]) {
       if (!Object.prototype.hasOwnProperty.call(revertToVersion, field)) {
         unsetOnRestore[field] = 1;

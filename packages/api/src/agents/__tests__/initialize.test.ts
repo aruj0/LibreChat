@@ -8083,6 +8083,18 @@ describe('initializeAgent — Aralab patch 19 scope guard', () => {
     expect(allText(result)).not.toContain(SCOPE_TEXT);
   });
 
+  it.each([true, null])(
+    'appends the scope rule when the agent stores scope_guard %p',
+    async (value) => {
+      const result = await initialize({
+        instructions: 'Persona',
+        scopeGuard: true,
+        agentFields: { scope_guard: value },
+      });
+      expect(result.instructions).toBe(`Persona\n\n${SCOPE_TEXT}`);
+    },
+  );
+
   it('does not append for an ephemeral agent', async () => {
     const result = await initialize({
       id: 'ephemeral',

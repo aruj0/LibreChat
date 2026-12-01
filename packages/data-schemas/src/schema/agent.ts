@@ -63,6 +63,11 @@ const agentSchema: Schema<IAgent> = new Schema<IAgent>(
       type: Boolean,
       default: undefined,
     },
+    /** Aralab patch 19: only an explicit `false` turns the scope guard off; absent = guarded. */
+    scope_guard: {
+      type: Boolean,
+      default: undefined,
+    },
     skill_authoring_enabled: {
       type: Boolean,
       default: undefined,

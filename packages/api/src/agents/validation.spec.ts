@@ -26,6 +26,22 @@ import {
 const validGroupId = '507f1f77bcf86cd799439011';
 const validPromptId = '507f191e810c19729de860ea';
 
+describe('agent scope_guard validation', () => {
+  const base = { provider: 'openAI', model: 'gpt-4o-mini', tools: [] };
+
+  it('update schema accepts scope_guard false', () => {
+    expect(agentUpdateSchema.parse({ scope_guard: false }).scope_guard).toBe(false);
+  });
+
+  it('update schema rejects a non-boolean scope_guard', () => {
+    expect(() => agentUpdateSchema.parse({ scope_guard: 'no' })).toThrow();
+  });
+
+  it('create schema accepts an agent without scope_guard', () => {
+    expect(Object.keys(agentCreateSchema.parse(base))).not.toContain('scope_guard');
+  });
+});
+
 describe('agent Git identity validation', () => {
   const base = { provider: 'openAI', model: 'gpt-4o-mini', tools: [] };
 

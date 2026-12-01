@@ -1198,6 +1198,8 @@ export type Agent = {
   /** Master toggle for skill use on this agent. `true` = active (full catalog unless
    *  `skills` narrows it). `false`/undefined = inactive (no skills available). */
   skills_enabled?: boolean;
+  /** Aralab patch 19: `false` opts out of the scope guard; absent/null/true = guarded. */
+  scope_guard?: boolean;
   /** Enables runtime skill creation without exposing an existing skill catalog. */
   skill_authoring_enabled?: boolean;
   /** Explicit catalog exposure while skills are enabled. Missing preserves legacy semantics. */
@@ -1244,6 +1246,7 @@ export type AgentCreateParams = {
   | 'tool_options'
   | 'skills'
   | 'skills_enabled'
+  | 'scope_guard'
   | 'skill_authoring_enabled'
   | 'skills_scope'
   | 'subagents'
@@ -1285,6 +1288,7 @@ export type AgentUpdateParams = {
   | 'tool_options'
   | 'skills'
   | 'skills_enabled'
+  | 'scope_guard'
   | 'skill_authoring_enabled'
   | 'skills_scope'
   | 'subagents'

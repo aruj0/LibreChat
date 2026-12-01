@@ -106,6 +106,16 @@ describe('loadScopeGuardConfig', () => {
     expect(loadScopeGuardConfig({ ARALAB_SCOPE_GUARD_INSTRUCTIONS_FILE: file })).toBeNull();
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
+  it('keeps the cached text when the file is deleted after the first load', () => {
+    const file = join(dir, 'gone.md');
+    writeFileSync(file, '# Scope\nrule');
+    const env = { ARALAB_SCOPE_GUARD_INSTRUCTIONS_FILE: file };
+    const first = loadScopeGuardConfig(env);
+    expect(first).toEqual({ text: '# Scope\nrule' });
+    rmSync(file);
+    expect(loadScopeGuardConfig(env)).toBe(first);
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
   it('returns the trimmed text of a readable file', () => {
     const file = join(dir, 'scope.md');
     writeFileSync(file, '\n# Scope\nrule\n\n');

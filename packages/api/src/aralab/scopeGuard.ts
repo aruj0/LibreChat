@@ -66,6 +66,7 @@ export function isScopeGuarded(agent: {
   scope_guard?: boolean | null;
   hasOwnInstructions: boolean;
 }): boolean {
+  // A missing id counts as ephemeral (fail-open; saved agents always have an id).
   if (isEphemeralAgentId(agent.id)) {
     return false;
   }

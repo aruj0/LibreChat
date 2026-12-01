@@ -129,6 +129,11 @@ import {
   formatChatProjectInstructions,
   hydrateChatProjectContextResources,
 } from '../projects/context';
+import {
+  isScopeGuarded,
+  loadScopeGuardConfig,
+  applyScopeGuardInstructions,
+} from '~/aralab/scopeGuard';
 import { assertChatProjectInstructions, ChatProjectResourcesChangedError } from '../projects/turn';
 import { extractAgentContent, extractSkillContent } from '../protection/adapters/submissions';
 import { selectCodeFileGenerations, planCodeSnapshotMounts } from '~/files/code/destinations';
@@ -1067,6 +1072,11 @@ export interface InitializeAgentParams {
    * back to the memory defaults, and it never answers the user).
    */
   confidentialInstructions?: boolean;
+  /**
+   * Aralab patch 19: append the scope rule for a guarded saved agent. Defaults to `false`;
+   * only the interactive chat's primary agent passes `true`.
+   */
+  scopeGuard?: boolean;
   /**
    * Whether the `run_in_background` capability is enabled for this run. When
    * true, tools the agent opted in via `tool_options[name].run_in_background`
@@ -2777,6 +2787,14 @@ export async function initializeAgent(
     }
   }
 
+  /**
+   * Aralab patch 19: whether the agent has instructions of its own (inline or a resolved
+   * linked prompt; a temporal-var persona moved to `additional_instructions` below still
+   * counts). Decided here, before the repository block, artifacts prompt, patch 17 note and
+   * patch 10a text are added, so none of those make an empty agent look guarded.
+   */
+  const hasOwnInstructions = (agent.instructions ?? '').trim() !== '';
+
   if (agent.instructions && agent.instructions !== '') {
     const resolvedInstructions = replaceSpecialVars({
       text: agent.instructions,
@@ -2832,6 +2850,30 @@ export async function initializeAgent(
       )} for provider ${JSON.stringify(provider)}; not in ARALAB_MCP_ENDPOINTS for it`,
     );
     agent.instructions = withAralabMcpUnavailableNote(agent.instructions);
+  }
+
+  /**
+   * Aralab patch 19: the interactive chat's primary agent (`scopeGuard: true`, set only by
+   * `api/server/services/Endpoints/agents/initialize.js`) gets the scope rule when it is a
+   * saved agent with instructions of its own and its builder toggle `scope_guard` is not
+   * `false`. Same placement as patch 10a, and applied before it so the confidentiality text
+   * stays last. Subagents, handoffs, the Agents API and the memory agent never pass `true`.
+   */
+  if (params.scopeGuard === true) {
+    const scopeGuard = (agent as { scope_guard?: boolean | null }).scope_guard;
+    if (isScopeGuarded({ id: agent.id, scope_guard: scopeGuard, hasOwnInstructions })) {
+      const scopeTarget = {
+        instructions: agent.instructions,
+        additional_instructions: agent.additional_instructions,
+      };
+      applyScopeGuardInstructions(scopeTarget, loadScopeGuardConfig());
+      if (scopeTarget.instructions !== agent.instructions) {
+        agent.instructions = scopeTarget.instructions;
+      }
+      if (scopeTarget.additional_instructions !== agent.additional_instructions) {
+        agent.additional_instructions = scopeTarget.additional_instructions;
+      }
+    }
   }
 
   /**

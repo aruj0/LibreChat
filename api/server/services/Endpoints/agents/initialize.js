@@ -810,6 +810,8 @@ const initializeClientWithProvider = async ({
       endpointOption,
       allowedProviders,
       isInitialAgent: true,
+      /** Aralab patch 19: only the interactive chat's primary agent gets the scope rule. */
+      scopeGuard: true,
       accessibleSkillIds: primaryScopedSkillIds,
       skillAuthoringAvailable: primarySkillAuthoringAvailable,
       codeEnvAvailable,

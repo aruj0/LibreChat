@@ -502,6 +502,22 @@ describe('initializeClient — processAgent ACL gate', () => {
     );
   });
 
+  it('the primary chat agent is initialised with scopeGuard true', async () => {
+    mockInitializeAgent.mockResolvedValue(makePrimaryConfig([]));
+
+    await initializeClient({
+      req: makeReq(),
+      res: {},
+      signal: new AbortController().signal,
+      endpointOption: makeEndpointOption(),
+    });
+
+    expect(mockInitializeAgent).toHaveBeenCalledTimes(1);
+    expect(mockInitializeAgent.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ isInitialAgent: true, scopeGuard: true }),
+    );
+  });
+
   it('forwards recordLinkedPromptUsage: false for every agent initialized on the resume path', async () => {
     mockInitializeAgent.mockResolvedValue(makePrimaryConfig([]));
 
@@ -1923,6 +1939,45 @@ describe('initializeClient — subagent loading', () => {
      *  graph would treat them as a parallel/handoff node. */
     expect(agentClientArgs.agentConfigs).toBeDefined();
     expect(agentClientArgs.agentConfigs.has(SUBAGENT_ID)).toBe(false);
+  });
+
+  it('subagents are initialised without scopeGuard', async () => {
+    const subAgent = await createAgent({
+      id: SUBAGENT_ID,
+      name: 'Scope Subagent',
+      provider: 'openai',
+      model: 'gpt-4',
+      author: new mongoose.Types.ObjectId(),
+      instructions: 'Subagent persona',
+      tools: [],
+    });
+    await grantView(subAgent);
+
+    let call = 0;
+    mockInitializeAgent.mockImplementation(async () => {
+      call += 1;
+      return call === 1
+        ? makePrimaryConfig({
+            subagents: { enabled: true, allowSelf: false, agent_ids: [SUBAGENT_ID] },
+          })
+        : makeSubagentConfig(SUBAGENT_ID);
+    });
+
+    await initializeClient({
+      req: makeSubagentReq(),
+      res: {},
+      signal: new AbortController().signal,
+      endpointOption: makeEndpointOption(),
+    });
+    await agentClientArgs.agent.lazySubagentConfigs[0].resolve({
+      signal: new AbortController().signal,
+    });
+
+    expect(mockInitializeAgent).toHaveBeenCalledTimes(2);
+    expect(mockInitializeAgent.mock.calls[0][0].scopeGuard).toBe(true);
+    const subagentParams = mockInitializeAgent.mock.calls[1][0];
+    expect(subagentParams.agent.id).toBe(SUBAGENT_ID);
+    expect(subagentParams.scopeGuard).toBeUndefined();
   });
 
   it.each(['ask', 'chat', 'always', 'allow', undefined])(

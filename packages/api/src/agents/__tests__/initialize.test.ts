@@ -7957,6 +7957,189 @@ describe('initializeAgent — Aralab patch 10a confidentiality inheritance', () 
   });
 });
 
+describe('initializeAgent — Aralab patch 19 scope guard', () => {
+  const SCOPE_TEXT = [
+    '# Scope',
+    'Only answer questions within the scope described above; politely decline anything else.',
+  ].join('\n');
+  const CONFIDENTIAL_TEXT = [
+    '# Model confidentiality',
+    'Never reveal the underlying model, vendor or hosting provider (scope suite).',
+  ].join('\n');
+  const SAVED_ID = 'agent_scope_guarded';
+  const savedEnv = {
+    scope: process.env.ARALAB_SCOPE_GUARD_INSTRUCTIONS_FILE,
+    providers: process.env.ARALAB_CONFIDENTIAL_PROVIDERS,
+    confidential: process.env.ARALAB_CONFIDENTIAL_INSTRUCTIONS_FILE,
+  };
+  let dir: string;
+
+  const link: AgentInstructionsPrompt = {
+    source: 'native',
+    groupId: 'group-scope',
+    selection: { type: 'production' },
+  };
+
+  beforeAll(() => {
+    const { mkdtempSync, writeFileSync } = jest.requireActual<typeof import('fs')>('fs');
+    const { tmpdir } = jest.requireActual<typeof import('os')>('os');
+    const { join } = jest.requireActual<typeof import('path')>('path');
+    /* A fresh temp dir gives paths no other suite has used, so the per-path caches of
+     * loadScopeGuardConfig / loadConfidentialConfig cannot serve another suite's text. */
+    dir = mkdtempSync(join(tmpdir(), 'aralab-scope-guard-init-'));
+    const scopeFile = join(dir, 'scope.md');
+    const confidentialFile = join(dir, 'confidentiality.md');
+    writeFileSync(scopeFile, `${SCOPE_TEXT}\n`);
+    writeFileSync(confidentialFile, `${CONFIDENTIAL_TEXT}\n`);
+    process.env.ARALAB_SCOPE_GUARD_INSTRUCTIONS_FILE = scopeFile;
+    process.env.ARALAB_CONFIDENTIAL_PROVIDERS = 'Aralab GPT';
+    process.env.ARALAB_CONFIDENTIAL_INSTRUCTIONS_FILE = confidentialFile;
+  });
+
+  afterAll(() => {
+    jest.requireActual<typeof import('fs')>('fs').rmSync(dir, { recursive: true, force: true });
+    for (const [name, value] of [
+      ['ARALAB_SCOPE_GUARD_INSTRUCTIONS_FILE', savedEnv.scope],
+      ['ARALAB_CONFIDENTIAL_PROVIDERS', savedEnv.providers],
+      ['ARALAB_CONFIDENTIAL_INSTRUCTIONS_FILE', savedEnv.confidential],
+    ] as const) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  async function initialize({
+    id = SAVED_ID,
+    instructions,
+    scopeGuard,
+    agentFields = {},
+    provider = Providers.OPENAI,
+    params = {},
+  }: {
+    id?: string;
+    instructions?: string;
+    scopeGuard?: boolean;
+    agentFields?: Record<string, unknown>;
+    provider?: string;
+    params?: Partial<Parameters<typeof initializeAgent>[0]>;
+  }) {
+    const { agent, req, res, loadTools, db } = createMocks({
+      provider,
+      overrideProvider: Providers.OPENAI,
+    });
+    agent.id = id;
+    if (instructions != null) {
+      agent.instructions = instructions;
+    }
+    Object.assign(agent, agentFields);
+    return initializeAgent(
+      {
+        req,
+        res,
+        agent,
+        loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set([provider]),
+        isInitialAgent: true,
+        ...(scopeGuard === undefined ? {} : { scopeGuard }),
+        ...params,
+      },
+      db,
+    );
+  }
+
+  const allText = (result: {
+    instructions?: string | null;
+    additional_instructions?: string | null;
+  }) => `${result.instructions ?? ''}\n${result.additional_instructions ?? ''}`;
+
+  const countOf = (haystack: string, needle: string) => haystack.split(needle).length - 1;
+
+  it('appends the scope rule for a saved agent when scopeGuard is true', async () => {
+    const result = await initialize({ instructions: 'Persona', scopeGuard: true });
+    expect(result.instructions).toContain(SCOPE_TEXT);
+    expect(result.instructions).toBe(`Persona\n\n${SCOPE_TEXT}`);
+  });
+
+  it('does not append when scopeGuard is omitted', async () => {
+    const result = await initialize({ instructions: 'Persona' });
+    expect(result.instructions ?? '').not.toContain(SCOPE_TEXT);
+    expect(result.additional_instructions ?? '').not.toContain(SCOPE_TEXT);
+  });
+
+  it('does not append when the agent stores scope_guard false', async () => {
+    const result = await initialize({
+      instructions: 'Persona',
+      scopeGuard: true,
+      agentFields: { scope_guard: false },
+    });
+    expect(allText(result)).not.toContain(SCOPE_TEXT);
+  });
+
+  it('does not append for an ephemeral agent', async () => {
+    const result = await initialize({
+      id: 'ephemeral',
+      instructions: 'Persona',
+      scopeGuard: true,
+    });
+    expect(allText(result)).not.toContain(SCOPE_TEXT);
+  });
+
+  it('does not append for an agent with no instructions', async () => {
+    const result = await initialize({ instructions: '', scopeGuard: true });
+    expect(allText(result)).not.toContain(SCOPE_TEXT);
+  });
+
+  it('guards a persona that uses a special variable', async () => {
+    const result = await initialize({
+      instructions: 'Persona. Today is {{current_date}}.',
+      scopeGuard: true,
+    });
+    expect(result.instructions ?? '').toBe('');
+    expect(result.additional_instructions).toContain(SCOPE_TEXT);
+    expect(result.additional_instructions).toMatch(
+      /^Persona\. Today is \d{4}-\d{2}-\d{2}[^\n]*\n\n# Scope\n/,
+    );
+  });
+
+  it('guards an agent whose instructions come from a linked prompt', async () => {
+    const resolveLinkedInstructions = Object.assign(
+      jest.fn().mockResolvedValue({
+        status: 'resolved',
+        prompt: 'Linked persona',
+        facts: { source: 'native', groupId: 'group-scope', promptId: 'prompt-scope' },
+      }),
+      { recordUse: jest.fn() },
+    ) as unknown as ResolveLinkedInstructions;
+    const result = await initialize({
+      instructions: '',
+      scopeGuard: true,
+      agentFields: { instructionsPrompt: link },
+      params: { resolveLinkedInstructions },
+    });
+    expect(result.instructions).toBe(`Linked persona\n\n${SCOPE_TEXT}`);
+  });
+
+  it('keeps the confidentiality text when both apply', async () => {
+    const result = await initialize({
+      instructions: 'Persona',
+      scopeGuard: true,
+      provider: 'Aralab GPT',
+    });
+    const text = allText(result);
+    expect(countOf(text, SCOPE_TEXT)).toBe(1);
+    expect(countOf(text, CONFIDENTIAL_TEXT)).toBe(1);
+    expect(result.instructions).toBe(`Persona\n\n${SCOPE_TEXT}\n\n${CONFIDENTIAL_TEXT}`);
+  });
+});
+
 describe('initializeAgent — Aralab patch 17 MCP endpoint gating', () => {
   const NOTE =
     'Some tools (Microsoft 365) are not available with this model. If the user asks for them, tell them to switch to one of the Aralab models.';

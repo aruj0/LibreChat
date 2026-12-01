@@ -1199,7 +1199,7 @@ export type Agent = {
    *  `skills` narrows it). `false`/undefined = inactive (no skills available). */
   skills_enabled?: boolean;
   /** Aralab patch 19: `false` opts out of the scope guard; absent/null/true = guarded. */
-  scope_guard?: boolean;
+  scope_guard?: boolean | null;
   /** Enables runtime skill creation without exposing an existing skill catalog. */
   skill_authoring_enabled?: boolean;
   /** Explicit catalog exposure while skills are enabled. Missing preserves legacy semantics. */

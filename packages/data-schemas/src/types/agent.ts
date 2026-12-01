@@ -36,7 +36,7 @@ export interface IAgent extends Omit<Document, 'model'> {
   skills?: string[];
   skills_enabled?: boolean;
   /** Aralab patch 19: `false` opts out of the scope guard; absent/null/true = guarded. */
-  scope_guard?: boolean;
+  scope_guard?: boolean | null;
   skill_authoring_enabled?: boolean;
   skills_scope?: SkillsScope;
   tool_kwargs?: Array<unknown>;

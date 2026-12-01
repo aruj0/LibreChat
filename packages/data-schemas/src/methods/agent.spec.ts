@@ -2902,6 +2902,24 @@ describe('Agent Methods', () => {
         expect(Object.keys(stored!)).not.toContain('scope_guard');
       });
 
+      test('toggling scope_guard alone records a version and reverts to the default', async () => {
+        const agentId = `agent_${uuidv4()}`;
+        await createAgent({
+          id: agentId,
+          provider: 'test',
+          model: 'test-model',
+          author: new mongoose.Types.ObjectId(),
+        });
+        const afterName = await updateAgent({ id: agentId }, { name: 'Unrelated' });
+        const before = afterName!.versions!.length;
+        const toggled = await updateAgent({ id: agentId }, { scope_guard: false });
+        expect(toggled!.versions!).toHaveLength(before + 1);
+        expect(toggled!.versions![before].scope_guard).toBe(false);
+        expect((await rawDoc(agentId))!.scope_guard).toBe(false);
+        await revertAgentVersion({ id: agentId }, before - 1);
+        expect(Object.keys((await rawDoc(agentId))!)).not.toContain('scope_guard');
+      });
+
       test("the builder's agent query returns scope_guard", async () => {
         const agentId = `agent_${uuidv4()}`;
         await createAgent({

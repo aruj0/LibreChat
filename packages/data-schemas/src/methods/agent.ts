@@ -936,6 +936,15 @@ function isDuplicateVersion(
     const wouldBeValue = wouldBeVersion[field];
     const lastVersionValue = lastVersion[field];
 
+    /* Aralab patch 19: for scope_guard absent (guarded) is not the same as an explicit false. */
+    if (field === 'scope_guard') {
+      if ((wouldBeValue ?? null) !== (lastVersionValue ?? null)) {
+        isMatch = false;
+        break;
+      }
+      continue;
+    }
+
     if (!wouldBeValue && !lastVersionValue) {
       continue;
     }

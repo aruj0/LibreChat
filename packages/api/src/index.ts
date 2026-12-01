@@ -123,6 +123,7 @@ export * from './web';
 export * from './langfuse';
 /* Aralab patch 10 */
 export * from './aralab/confidential';
+export * from './aralab/scopeGuard';
 export * from './aralab/modelAlias';
 export * from './aralab/builderProviders';
 export * from './aralab/codeEndpoints';

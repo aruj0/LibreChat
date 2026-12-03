@@ -1,6 +1,8 @@
 import {
   withRateLimitRetry,
   isRateLimitResponse,
+  isInFlightBudgetBody,
+  retryAfterMs,
   parseRateLimitFallbacks,
   normalizeStreamRateLimit,
   firstStreamEventIsRateLimit,
@@ -31,6 +33,93 @@ describe('isRateLimitResponse', () => {
     expect(await isRateLimitResponse(res(400, '{"error":"invalid model"}'))).toBe(false);
     expect(await isRateLimitResponse(res(500, 'rate limited'))).toBe(false);
     expect(await isRateLimitResponse(res(200, 'rate limited'))).toBe(false);
+  });
+});
+
+describe('OpenRouter in-flight credit budget (patch 6c)', () => {
+  const MESSAGE =
+    'This request would exceed your available credits given your current in-flight requests. Retry after in-flight requests settle, or add credits.';
+  const body402 = (metadata?: Record<string, unknown>) =>
+    JSON.stringify({ error: { code: 402, message: MESSAGE, ...(metadata ? { metadata } : {}) } });
+
+  it('retries a 402 whose metadata names the in-flight budget', async () => {
+    expect(
+      await isRateLimitResponse(
+        res(
+          402,
+          body402({
+            reason: 'in_flight_budget_exhausted',
+            limit_source: 'openrouter_in_flight_budget',
+          }),
+        ),
+      ),
+    ).toBe(true);
+  });
+  it('retries a 402 without metadata when the message names in-flight requests (as seen 03/12/2026)', async () => {
+    expect(await isRateLimitResponse(res(402, body402()))).toBe(true);
+    expect(isInFlightBudgetBody(MESSAGE)).toBe(true);
+  });
+  it('does not retry a 402 for a request larger than the whole budget, or out of credits', async () => {
+    expect(
+      await isRateLimitResponse(
+        res(402, body402({ reason: 'weight_exceeds_budget', limit_source: 'openrouter_credits' })),
+      ),
+    ).toBe(false);
+    expect(
+      await isRateLimitResponse(
+        res(
+          402,
+          JSON.stringify({
+            error: {
+              code: 402,
+              message:
+                'Insufficient credits. Add more using https://openrouter.ai/settings/credits',
+            },
+          }),
+        ),
+      ),
+    ).toBe(false);
+  });
+  it('does not treat the in-flight text as retryable on other statuses', async () => {
+    expect(await isRateLimitResponse(res(403, body402()))).toBe(false);
+    expect(await isRateLimitResponse(res(400, body402()))).toBe(false);
+  });
+  it('an in-stream in-flight 402 (first data event) counts too; other in-stream 402s do not', () => {
+    expect(firstStreamEventIsRateLimit(`data: ${body402()}\n`)).toBe(true);
+    expect(
+      firstStreamEventIsRateLimit(
+        `data: ${body402({ reason: 'weight_exceeds_budget', limit_source: 'openrouter_credits' })}\n`,
+      ),
+    ).toBe(false);
+  });
+  it('retryAfterMs reads seconds and HTTP dates, caps at 30 s, ignores junk', () => {
+    const h = (v: string) => new Response('', { status: 402, headers: { 'retry-after': v } });
+    expect(retryAfterMs(h('12'))).toBe(12000);
+    expect(retryAfterMs(h('600'))).toBe(30000);
+    expect(retryAfterMs(h(new Date(1_000_000 + 7000).toUTCString()), 1_000_000)).toBe(7000);
+    expect(retryAfterMs(h('soon'))).toBe(0);
+    expect(retryAfterMs(res(402))).toBe(0);
+  });
+  it('waits max(schedule, Retry-After) and resumes the same call once the budget frees up', async () => {
+    const sleep = jest.fn(async () => undefined);
+    const busy = () =>
+      new Response(body402({ limit_source: 'openrouter_in_flight_budget' }), {
+        status: 402,
+        headers: { 'retry-after': '8' },
+      });
+    const base = jest
+      .fn()
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(res(200, 'ok'));
+    const fetch = withRateLimitRetry(base as unknown as typeof globalThis.fetch, { sleep });
+    const out = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(await out.text()).toBe('ok');
+    expect(base).toHaveBeenCalledTimes(3);
+    expect(sleep.mock.calls.map((c) => (c as unknown[])[0])).toEqual([8000, 10000]);
   });
 });
 

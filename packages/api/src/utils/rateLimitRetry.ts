@@ -11,11 +11,22 @@ import { logger } from '@librechat/data-schemas';
  *
  * OpenRouter reports its PDF parser's rate limit as a 400, which no SDK retries,
  * so the body is checked too.
+ *
+ * Patch 6c: OpenRouter's in-flight spending budget refuses a request with 402 when the
+ * running and recently settled requests' cost holds leave no room (below a balance
+ * threshold; `limit_source: openrouter_in_flight_budget`). It is transient and the
+ * request never reached a provider, so it is retried like a rate limit, waiting at least
+ * the `Retry-After` the response names (capped). A 402 for any other reason (the
+ * single request outweighs the whole budget, key or account out of credits) is not.
  */
 export const RATE_LIMIT_RETRY_DELAYS_MS = [5000, 10000, 20000] as const;
 
 const RATE_LIMIT_STATUSES = new Set([429, 529]);
 const RATE_LIMIT_BODY = /rate[\s_-]?limit/i;
+/** Patch 6c: the message OpenRouter sends with an in-flight-budget 402 (used when no metadata). */
+const IN_FLIGHT_BUDGET_TEXT = /current in[\s-]?flight requests/i;
+/** Patch 6c: longest wait taken from a `Retry-After` header. */
+export const RETRY_AFTER_CAP_MS = 30000;
 
 type FetchLike = typeof globalThis.fetch;
 type RetryOptions = {
@@ -71,6 +82,7 @@ export function firstStreamEventIsRateLimit(text: string): boolean | undefined {
       const codes = [err.code, err.metadata?.provider_code].map((c) => Number(c));
       return (
         codes.some((c) => RATE_LIMIT_STATUSES.has(c)) ||
+        (codes.includes(402) && isInFlightBudgetBody(payload)) ||
         /rate[\s_-]?limit/i.test(String(err.metadata?.error_type ?? ''))
       );
     } catch {
@@ -182,18 +194,55 @@ const defaultSleep = (ms: number, signal?: AbortSignal | null) =>
     );
   });
 
+/**
+ * Patch 6c: whether a 402 body is OpenRouter's transient in-flight-budget refusal. Metadata wins
+ * when present (`limit_source`/`reason`); only a body without either falls back to the message.
+ */
+export function isInFlightBudgetBody(text: string): boolean {
+  try {
+    const meta = (JSON.parse(text) as { error?: { metadata?: unknown } })?.error?.metadata as
+      | { limit_source?: unknown; reason?: unknown }
+      | undefined;
+    if (
+      meta != null &&
+      typeof meta === 'object' &&
+      (meta.limit_source != null || meta.reason != null)
+    ) {
+      return (
+        meta.limit_source === 'openrouter_in_flight_budget' ||
+        meta.reason === 'in_flight_budget_exhausted'
+      );
+    }
+  } catch {
+    /* not JSON: judge by the text */
+  }
+  return IN_FLIGHT_BUDGET_TEXT.test(text);
+}
+
 export async function isRateLimitResponse(response: Response): Promise<boolean> {
   if (RATE_LIMIT_STATUSES.has(response.status)) {
     return true;
   }
-  if (response.status !== 400) {
+  if (response.status !== 400 && response.status !== 402) {
     return false;
   }
   try {
-    return RATE_LIMIT_BODY.test(await response.clone().text());
+    const text = await response.clone().text();
+    return response.status === 402 ? isInFlightBudgetBody(text) : RATE_LIMIT_BODY.test(text);
   } catch {
     return false;
   }
+}
+
+/** Patch 6c: a `Retry-After` (seconds or HTTP date) in ms, or 0 when absent or unreadable. */
+export function retryAfterMs(response: Response, now = Date.now()): number {
+  const value = response.headers.get('retry-after')?.trim();
+  if (!value) {
+    return 0;
+  }
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - now;
+  return Number.isFinite(ms) && ms > 0 ? Math.min(ms, RETRY_AFTER_CAP_MS) : 0;
 }
 
 /** A body the SDKs send as a string or buffer can be sent again; a stream cannot. */
@@ -244,10 +293,12 @@ export function withRateLimitRetry(baseFetch: FetchLike, options: RetryOptions =
         return response;
       }
       const signal = init?.signal ?? null;
+      const wait = Math.max(delays[attempt], retryAfterMs(response));
+      const what = response.status === 402 ? 'in-flight credit budget full' : 'rate limited';
       logger.warn(
-        `[rateLimitRetry] ${describe(input)} rate limited (${response.status}); retry ${attempt + 1}/${delays.length} in ${delays[attempt] / 1000}s`,
+        `[rateLimitRetry] ${describe(input)} ${what} (${response.status}); retry ${attempt + 1}/${delays.length} in ${wait / 1000}s`,
       );
-      await sleep(delays[attempt], signal);
+      await sleep(wait, signal);
       if (signal?.aborted) {
         return response;
       }
